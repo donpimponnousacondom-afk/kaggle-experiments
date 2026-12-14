@@ -1,0 +1,32 @@
+diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
+index e0cacc8..584e71e 100644
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -1179,10 +1179,19 @@ struct ggml_cuda_h2d_staging {
+     cudaStream_t                    gate_stream   = nullptr;
+     std::vector<ggml_cuda_gate_src> gate_srcs;
+ 
++    // A peer copy can flush both queues while another GPU is current.
++    // Each deferred kernel must launch on the device that owns its stream.
++    void select_device() const {
++        if (ggml_cuda_info().device_count > 1) {
++            ggml_cuda_set_device(device);
++        }
++    }
++
+     void materialize() {
+         if (!gate_deferred) {
+             return;
+         }
++        select_device();
+         gate_deferred = false;
+         ggml_cuda_gate_wait<<<1, 1, 0, gate_stream>>>(gate_dev, gate_seq, 250ull*1000*1000);
+         CUDA_CHECK(cudaGetLastError());
+@@ -1220,6 +1229,7 @@ struct ggml_cuda_h2d_staging {
+             return;
+         }
+         materialize();
++        select_device();
+         const int nblocks = (int) std::min<uint32_t>((max_pending + 255)/256, 64);
+         ggml_cuda_mapped_copy_batch<<<dim3(nblocks, n_pending), 256, 0, pending_stream>>>(pending);
+         CUDA_CHECK(cudaGetLastError());

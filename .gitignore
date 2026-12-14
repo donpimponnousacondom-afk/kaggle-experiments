@@ -1,0 +1,29 @@
+# Python and Jupyter
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+*.py[cod]
+# Keep credentials, raw notebook outputs, weights and binaries out of this project.
+.env*
+kaggle.json
+*.token
+*.pem
+secrets/
+private/
+.local/
+scratch/
+*.log
+*.jsonl
+*.gguf
+*.bin
+*.so
+*.so.*
+*.safetensors
+*.tar
+*.zip
+*.tgz
+*.gz
+dist/
+build/

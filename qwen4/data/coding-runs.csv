@@ -1,0 +1,7 @@
+label,profile,attempts,passed,hit_output_cap,generated_tokens,mean_decode_tps,aggregate_decode_tps,wall_tps,wall_minutes,budget_49152
+Q6 plain,q6-32768-layer-f16-mtp0-ub256,20,15,2,292961,44.221,43.391,43.266,112.852,5
+IQ3 plain,iq3_bf16-114688-layer-f16-mtp0-ub256,20,14,3,343740,46.258,44.725,44.601,128.449,7
+IQ3 + MTP 1,iq3_bf16-114688-layer-f16-mtp1-ub256,20,12,3,381536,55.603,52.234,52.073,122.115,20
+IQ3 + MTP 2,iq3_bf16-114688-layer-f16-mtp2-ub256,20,10,4,327355,58.464,51.938,51.73,105.47,8
+DFlash2 original,iq3_bf16-114688-layer-f16-dflash2-depth3-ub256,20,14,3,357545,63.986,55.998,55.802,106.79,20
+DFlash2 tuned,iq3-control-base40-cuda0-d3-probabilistic-bs1-graph0-early0-c114688,20,12,5,373686,62.695,55.378,55.129,112.974,20

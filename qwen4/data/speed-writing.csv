@@ -1,0 +1,19 @@
+run,pair,order,candidate,problem,method,tokens,baseline_s,candidate_s,baseline_elapsed,candidate_elapsed,baseline_tps,candidate_tps,gain_pct,wall_gain_pct,identical,standard_s,standard_elapsed,standard_tps,standard_gain_pct,additional_gain_pct
+resident-q6,0,AB,resident,module-intervals,standard,1536,25.945167,24.440596000000003,27.281,25.62,59.2018,62.8463,6.156,6.483,True,,,,,
+resident-q6,1,BA,resident,module-tables,standard,1536,25.226067999999998,24.705093,26.471,25.652,60.8894,62.1734,2.109,3.193,True,,,,,
+ram-q6,0,AB,eager,module-intervals,standard,1536,25.84482,20.493530999999997,27.235,21.082,59.4316,74.9505,26.112,29.186,True,,,,,
+ram-q6,1,BA,eager,module-tables,standard,1536,27.230190999999998,19.89304,28.677,20.504,56.408,77.2129,36.883,39.86,True,,,,,
+retest-iq3,0,AB,locked,module-intervals,relaxed,1536,24.826691999999998,20.873527999999997,26.011,22.067,61.8689,73.586,18.939,17.873,False,20.361044999999997,20.77,75.4382,21.932,-2.455
+burst-q6,1,BA,peak,module-tables,4 experts + k=64 + p=1 + relaxed,2304,32.576745,28.807902,33.979,29.773,70.7253,79.9781,13.083,14.127,False,,,,,
+locked-iq3,0,AB,locked,module-intervals,IQ4_NL n-grams + relaxed,1536,23.960536,16.343957,25.129,16.734,64.1054,93.9797,46.602,50.167,False,19.528444,19.919,78.6545,22.696,19.484
+combined-q6,0,AB,locked,module-intervals,k=64 + p=1 + relaxed,1536,27.659516,16.928639999999998,29.086,17.562,55.5324,90.7338,63.389,65.619,False,21.330496,22.081,72.0096,29.671,26.002
+combined-q6,1,BA,locked,module-tables,k=64 + p=1 + relaxed,1536,27.520242,15.770456,28.989,16.692,55.8135,97.3973,74.505,73.67,False,20.855183,21.46,73.6508,31.959,32.242
+preload-iq3,0,AB,locked,module-intervals,IQ4_NL n-grams,1536,23.211375,17.393867999999998,24.287,17.803,66.1745,88.307,33.446,36.421,False,19.308619999999998,19.716,79.55,20.212,11.008
+preload-iq3,1,BA,locked,module-tables,IQ4_NL n-grams,1536,25.429154999999998,17.76923,26.591,18.18,60.4031,86.4416,43.108,46.265,False,23.492925,24.656,65.3814,8.242,32.211
+direct-iq3,0,AB,guardWide8,module-paths,IQ4_NL n-grams + k=64 + p=1 + relaxed,1920,22.179564,17.787499,22.591,18.192,86.5662,107.941,24.692,24.181,False,,,,,
+direct-iq3,1,BA,guardWide8,module-readings,IQ4_NL n-grams + k=64 + p=1 + relaxed,1920,21.465575,17.417024,21.888,17.842,89.4455,110.237,23.245,22.677,False,,,,,
+edge-iq3,0,AB,locked,module-intervals,IQ4_NL n-grams + 4 experts + k=64 + p=1 + relaxed,1536,23.492617,11.194572,24.582,11.529,65.3822,137.2094,109.857,113.219,False,19.39215,19.803,79.2073,21.145,73.228
+memory-iq3,0,AB,locked,module-intervals,Q8_0 n-grams,1536,23.261201,17.734540000000003,24.053,18.21,66.0327,86.6106,31.163,32.087,False,19.416580999999997,19.826,79.1076,19.801,9.485
+confirm-q6,0,AB,locked,module-intervals,k=256 + p=1 + relaxed,1536,19.669651,16.184095,20.319,16.813,78.0898,94.908,21.537,20.853,False,19.797041,20.442,77.5874,-0.643,22.324
+confirm-q6,1,BA,locked,module-tables,k=256 + p=1 + relaxed,1536,18.608307,16.758153,19.272,17.416,82.5438,91.6569,11.04,10.657,False,19.956242,20.622,76.9684,-6.754,19.084
+direct-q6,0,AB,guardWide3,module-paths,k=64 + p=1 + relaxed,1920,23.378023000000002,19.482754,23.93,20.054,82.1284,98.5487,19.993,19.328,False,,,,,

@@ -1,0 +1,128 @@
+diff --git a/src/models/dflash.cpp b/src/models/dflash.cpp
+--- a/src/models/dflash.cpp
++++ b/src/models/dflash.cpp
+@@ -1,3 +1,5 @@
+ #include "models.h"
++
++#include <cstdlib>
+ 
+ #include "llama-impl.h"
+@@ -580,5 +582,11 @@
+ 
+     // reduced-draft-vocab exports: scatter the draft logits to the target vocabulary via d2t
+-    if (model.d2t) {
++    const char * compact_env = std::getenv("QWEN_LAB_SHORT");
++    const bool compact = model.d2t && model.dflash_selector_hidden && n_outputs == 0 &&
++                         compact_env && compact_env[0] == '1' && compact_env[1] == '\0' &&
++                         model.d2t->type == GGML_TYPE_I64 && ggml_is_contiguous(model.d2t) &&
++                         cur->ne[0] == model.d2t->ne[0] && cur->ne[0] < model.vocab.n_tokens() &&
++                         cur->ne[0] >= hparams.dflash_selector_top_k;
++    if (model.d2t && !compact) {
+         const int64_t n_draft_vocab = cur->ne[0];
+         const int64_t n_outputs     = cur->ne[1];
+diff --git a/src/models/dflash2.cpp b/src/models/dflash2.cpp
+--- a/src/models/dflash2.cpp
++++ b/src/models/dflash2.cpp
+@@ -1,3 +1,5 @@
+ #include "models.h"
++
++#include <cstdlib>
+ 
+ #include "llama-impl.h"
+@@ -118,5 +120,5 @@
+ // DFlash2 selector: top-k candidates per block position plus the pairwise
+ // transition scores, packed into the nextn output slot for the CPU-side walk.
+-static void build_dflash2_selector(llm_graph_context & g, const llama_model & model, ggml_tensor * tokens) {
++static void build_dflash2_selector(llm_graph_context & g, const llama_model & model, ggml_tensor * tokens, ggml_tensor * hidden) {
+     ggml_context * ctx0 = g.ctx0;
+     auto         & res  = g.res;
+@@ -130,5 +132,6 @@
+     const int64_t n_blocks = g.ubatch.n_seqs_unq;
+     GGML_ASSERT(n_blocks > 0 && n_tokens % n_blocks == 0);
+-    GGML_ASSERT(res->t_logits->ne[1] == n_tokens);
++    const int64_t n_rows = hidden->ne[1];
++    GGML_ASSERT(res->t_logits->ne[1] == n_rows);
+     if (!tokens) {
+         return;
+@@ -136,22 +139,50 @@
+ 
+     const int64_t tokens_per_block = n_tokens / n_blocks;
++    const int64_t skipped          = n_tokens - n_rows;
++    const int64_t rows_per_block   = tokens_per_block - skipped;
++    GGML_ASSERT(skipped == 0 || (skipped == 1 && n_blocks == 1));
+     const int64_t block_size = std::min<int64_t>(tokens_per_block, hparams.dflash_block_size);
+     const int64_t row_used   = top_k + top_k * top_k;
+ 
+     ggml_tensor * candidates  = ggml_top_k(ctx0, res->t_logits, top_k);
+-    ggml_tensor * logits_rows = ggml_reshape_3d(ctx0, res->t_logits, 1, res->t_logits->ne[0], n_tokens);
++    ggml_tensor * logits_rows = ggml_reshape_3d(ctx0, res->t_logits, 1, res->t_logits->ne[0], n_rows);
+     ggml_tensor * unary       = ggml_reshape_2d(ctx0,
+-            ggml_get_rows(ctx0, logits_rows, candidates), top_k, n_tokens);
+-    ggml_tensor * gate        = g.build_lora_mm(model.dflash_selector_hidden, res->t_embd);
+-
+-    // Everything below indexes [.., tokens_per_block, n_blocks]: the block
++            ggml_get_rows(ctx0, logits_rows, candidates), top_k, n_rows);
++    ggml_tensor * gate        = g.build_lora_mm(model.dflash_selector_hidden, hidden);
++
++    // This private path only accepts the pinned, unique d2t maps from our
++    // reduced drafts. Keep the scores indexed by draft id, but translate
++    // the winners before looking up successor and predecessor embeddings.
++    if (model.d2t && res->t_logits->ne[0] < model.vocab.n_tokens()) {
++        GGML_ASSERT(g.n_outputs == 0 && model.d2t->type == GGML_TYPE_I64);
++        GGML_ASSERT(res->t_logits->ne[0] == model.d2t->ne[0]);
++        // get_rows accepts I32. Each nonnegative id fits in 31 bits. View
++        // just the low word of each I64 entry on our little-endian T4 hosts,
++        // keeping the original 8-byte stride and the weight tensor unmodified.
++        const uint32_t one = 1;
++        GGML_ASSERT(*reinterpret_cast<const unsigned char *>(&one) == 1);
++        ggml_tensor * ids = ggml_view_2d(ctx0, model.d2t, 1, model.d2t->ne[0], sizeof(int64_t), 0);
++        ids->type = GGML_TYPE_I32;
++        ids->nb[0] = sizeof(int32_t);
++        ggml_tensor * local = ggml_reshape_1d(ctx0, candidates, ggml_nelements(candidates));
++        candidates = ggml_reshape_2d(ctx0, ggml_get_rows(ctx0, ids, local), top_k, candidates->ne[1]);
++        static const bool announced = [&]() {
++            LLAMA_LOG_INFO("DRAFT_COMPACT rows=%lld vocab=%d top=%lld\n",
++                    (long long) model.d2t->ne[0], (int) model.vocab.n_tokens(), (long long) top_k);
++            return true;
++        }();
++        (void) announced;
++    }
++
++    // Everything below indexes [.., rows_per_block, n_blocks]: the block
+     // position varies fastest, sequences are the outer dimension.
+-    ggml_tensor * cand_blk  = ggml_reshape_3d(ctx0, candidates, top_k, tokens_per_block, n_blocks);
+-    ggml_tensor * unary_blk = ggml_reshape_3d(ctx0, unary,      top_k, tokens_per_block, n_blocks);
+-    ggml_tensor * gate_blk  = ggml_reshape_3d(ctx0, gate,       rank,  tokens_per_block, n_blocks);
++    ggml_tensor * cand_blk  = ggml_reshape_3d(ctx0, candidates, top_k, rows_per_block, n_blocks);
++    ggml_tensor * unary_blk = ggml_reshape_3d(ctx0, unary,      top_k, rows_per_block, n_blocks);
++    ggml_tensor * gate_blk  = ggml_reshape_3d(ctx0, gate,       rank,  rows_per_block, n_blocks);
+ 
+     // a position's score reads only the candidate sets at pos-1 and pos, so a run
+     // of positions has no internal dependency and scores in one batched matmul
+     auto score_run = [&](int64_t beg_pos, int64_t n_pos, ggml_tensor * pred_ids) {
++        beg_pos -= skipped;
+         ggml_tensor * cand_run = ggml_cont(ctx0, ggml_view_3d(ctx0, cand_blk, top_k, n_pos, n_blocks,
+                     cand_blk->nb[1], cand_blk->nb[2], beg_pos * cand_blk->nb[1]));
+@@ -202,5 +233,5 @@
+         ggml_tensor * prev_ids = ggml_reshape_1d(ctx0,
+                 ggml_cont(ctx0, ggml_view_3d(ctx0, cand_blk, top_k, block_size - 2, n_blocks,
+-                        cand_blk->nb[1], cand_blk->nb[2], cand_blk->nb[1])),
++                        cand_blk->nb[1], cand_blk->nb[2], (1 - skipped) * cand_blk->nb[1])),
+                 top_k * (block_size - 2) * n_blocks);
+         packed = ggml_concat(ctx0, packed, score_run(2, block_size - 2, prev_ids), 1);
+@@ -223,6 +254,13 @@
+     ggml_tensor * cur        = build_layers(inp_tokens);
+ 
++    // Position 1 reads the anchor id directly. A single block can skip its
++    // projection with a view, keeping the full hidden states in res->t_embd.
++    const char * skip = std::getenv("QWEN_LAB_SKIP");
++    if (skip && skip[0] == '1' && skip[1] == '\0' && n_outputs == 0 && ubatch.n_seqs_unq == 1 && n_tokens > 1) {
++        cur = ggml_view_2d(ctx0, cur, n_embd, n_tokens - 1, cur->nb[1], cur->nb[1]);
++    }
++
+     build_logits(cur);
+ 
+-    build_dflash2_selector(*this, model, inp_tokens);
+-}
++    build_dflash2_selector(*this, model, inp_tokens, cur);
++}

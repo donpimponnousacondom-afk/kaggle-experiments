@@ -1,0 +1,9 @@
+source,profile,context,checkpoints,ubatch,short_aggregate_tps,short_wall_tps,short_clock_mhz,short_peak_temp_c,short_accepted_pct,short_prefix_count,short_prefix_mean_tps,code_tool_passed,code_tool_count,passed_retrieval_and_followups,long_checks_passed,long_checks,error_events
+windows,iq3-control-base40-cuda0-d3-probabilistic-bs1-graph0-early0-c32768-cp0-ub256,32768,0,256,41.791,33.413,1108,79.0,53.37,8,42.169,0,0,True,3,3,
+windows,iq3-control-base40-cuda0-d3-probabilistic-bs1-graph0-early0-c114688-cp0-ub256,114688,0,256,65.92,56.798,1474,79.0,53.37,8,66.143,0,0,True,3,3,
+windows,iq3-control-base40-cuda0-d3-probabilistic-bs1-graph0-early0-c114688-cp4-ub256,114688,4,256,45.23,38.977,1263,80.0,50.62,8,45.998,0,0,True,3,3,
+windows,iq3-control-base40-cuda0-d3-probabilistic-bs1-graph0-early0-c114688-cp4-ub512,114688,4,512,51.731,44.627,1360,79.0,54.89,8,52.761,18,18,True,8,8,
+windows,iq3-control-base40-cuda0-d3-probabilistic-bs1-graph0-early0-c114688-cp4-ub1024,114688,4,1024,56.617,48.941,1428,80.0,54.69,8,59.08,0,0,True,3,3,
+windows,iq3-control-base40-cuda0-d3-probabilistic-bs1-graph0-early0-c114688-cp4-ub2048,114688,4,2048,66.925,56.448,1502,80.0,54.69,8,67.357,0,0,True,3,3,
+windows,iq3-control-base40-cuda0-d3-probabilistic-bs1-graph0-early0-c262144-cp4-ub512,262144,4,512,67.131,55.724,1508,79.0,54.89,8,67.695,18,18,True,9,9,
+windows,iq3-control-base40-cuda0-d3-probabilistic-bs1-graph0-early0-c524288-cp4-ub512,524288,4,512,66.814,55.402,1498,79.0,54.89,8,67.256,0,0,True,3,3,

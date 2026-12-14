@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="702" viewBox="0 0 1160 702" role="img" aria-labelledby="heading detail">
+<title id="heading">One less projection in the draft model</title><desc id="detail">At depth three one draft block took 8.6 percent less time. Overall throughput rose by about 1.1 percent.</desc>
+<rect x="0.00" y="0.00" width="1160.00" height="702.00" rx="20" fill="#0e1726"/>
+<rect x="46.00" y="47.00" width="5.00" height="8.00" rx="2" fill="#51e3be"/>
+<rect x="54.00" y="40.00" width="5.00" height="15.00" rx="2" fill="#51e3be"/>
+<rect x="62.00" y="32.00" width="5.00" height="23.00" rx="2" fill="#51e3be"/>
+<rect x="70.00" y="38.00" width="5.00" height="17.00" rx="2" fill="#51e3be"/>
+<text x="92.00" y="53.00" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="700" letter-spacing="1.5" text-anchor="start" fill="#51e3be">QWEN4    /    LLAMA.CPP PATCH</text>
+<text x="1110.00" y="53.00" font-family="DejaVu Sans, sans-serif" font-size="17" font-weight="700" letter-spacing="1.3" text-anchor="end" fill="#b2c2d7">2 × TESLA T4     /     05</text>
+<text x="46.00" y="111.00" font-family="DejaVu Sans, sans-serif" font-size="40" font-weight="700" letter-spacing="0" text-anchor="start" fill="#f4f8ff">One less projection in the draft model</text>
+<text x="48.00" y="151.00" font-family="DejaVu Sans, sans-serif" font-size="22" font-weight="400" letter-spacing="0" text-anchor="start" fill="#b2c2d7">Isolated latency and server throughput · two different measurements</text>
+<path d="M48.00 181.00 L1112.00 181.00" stroke="#2a3a50" stroke-width="1.5" stroke-linecap="round"/>
+<text x="48.00" y="226.00" font-family="DejaVu Sans, sans-serif" font-size="24" font-weight="700" letter-spacing="0" text-anchor="start" fill="#f4f8ff">Draft time per block</text>
+<text x="48.00" y="261.00" font-family="DejaVu Sans, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="start" fill="#b2c2d7">Lower is better</text>
+<text x="48.00" y="320.00" font-family="DejaVu Sans, sans-serif" font-size="41" font-weight="700" letter-spacing="0" text-anchor="start" fill="#51e3be">-8.6%</text>
+<text x="443.00" y="242.00" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="400" letter-spacing="0" text-anchor="end" fill="#b2c2d7">Base</text>
+<rect x="466.00" y="222.00" width="475.00" height="26.00" rx="5" fill="#2a3a50"/>
+<rect x="466.00" y="222.00" width="443.07" height="26.00" rx="5" fill="#8db3ff"/>
+<text x="1113.00" y="242.00" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="700" letter-spacing="0" text-anchor="end" fill="#8db3ff">6.529 ms</text>
+<text x="443.00" y="295.00" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="400" letter-spacing="0" text-anchor="end" fill="#b2c2d7">Patch</text>
+<rect x="466.00" y="275.00" width="475.00" height="26.00" rx="5" fill="#2a3a50"/>
+<rect x="466.00" y="275.00" width="404.98" height="26.00" rx="5" fill="#51e3be"/>
+<text x="1113.00" y="295.00" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="700" letter-spacing="0" text-anchor="end" fill="#51e3be">5.968 ms</text>
+<path d="M48.00 354.00 L1112.00 354.00" stroke="#2a3a50" stroke-width="1.5" stroke-linecap="round"/>
+<text x="48.00" y="406.00" font-family="DejaVu Sans, sans-serif" font-size="24" font-weight="700" letter-spacing="0" text-anchor="start" fill="#f4f8ff">Warm server decode</text>
+<text x="48.00" y="441.00" font-family="DejaVu Sans, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="start" fill="#b2c2d7">Higher is better</text>
+<text x="48.00" y="500.00" font-family="DejaVu Sans, sans-serif" font-size="41" font-weight="700" letter-spacing="0" text-anchor="start" fill="#51e3be">+1.1%</text>
+<text x="443.00" y="422.00" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="400" letter-spacing="0" text-anchor="end" fill="#b2c2d7">Base</text>
+<rect x="466.00" y="402.00" width="475.00" height="26.00" rx="5" fill="#2a3a50"/>
+<rect x="466.00" y="402.00" width="423.93" height="26.00" rx="5" fill="#8db3ff"/>
+<text x="1113.00" y="422.00" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="700" letter-spacing="0" text-anchor="end" fill="#8db3ff">71.40 t/s</text>
+<text x="443.00" y="475.00" font-family="DejaVu Sans, sans-serif" font-size="20" font-weight="400" letter-spacing="0" text-anchor="end" fill="#b2c2d7">Patch</text>
+<rect x="466.00" y="455.00" width="475.00" height="26.00" rx="5" fill="#2a3a50"/>
+<rect x="466.00" y="455.00" width="428.63" height="26.00" rx="5" fill="#51e3be"/>
+<text x="1113.00" y="475.00" font-family="DejaVu Sans, sans-serif" font-size="23" font-weight="700" letter-spacing="0" text-anchor="end" fill="#51e3be">72.19 t/s</text>
+<path d="M48.00 575.00 L1112.00 575.00" stroke="#2a3a50" stroke-width="1.5" stroke-linecap="round"/>
+<text x="48.00" y="608.00" font-family="DejaVu Sans, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="start" fill="#b2c2d7">Each build contributed 160 isolated timings at depth 3. The server comparison uses 12 prompts.</text>
+<text x="48.00" y="638.00" font-family="DejaVu Sans, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="start" fill="#b2c2d7">All 12 outputs matched. Only the last two warm passes were compared. More repeats are needed.</text>
+<text x="48.00" y="668.00" font-family="DejaVu Sans, sans-serif" font-size="19" font-weight="400" letter-spacing="0" text-anchor="start" fill="#b2c2d7">This separate IQ3 experiment used the full draft vocabulary. The notebook leaves this patch off.</text>
+</svg>

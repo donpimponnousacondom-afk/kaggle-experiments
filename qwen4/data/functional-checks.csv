@@ -1,0 +1,11 @@
+source,profile,python_passed,python_total,tools_passed,tools_total,complete
+pilot,iq3_bf16-114688-layer-f16-VX00-control-base40-g0-prob-bs-3-ub256,12,12,6,6,True
+pilot,iq3_bf16-114688-layer-f16-VX01-single-full-g1-prob-bs-3-ub256,12,12,6,6,True
+pilot,iq3_bf16-114688-layer-f16-VX02-control-prefix68-g0-gree-3-ub256,12,12,6,6,True
+pilot,iq3_bf16-114688-layer-f16-Vbaseline-3-ub256,12,12,6,6,True
+windows,iq3-control-base40-cuda0-d3-probabilistic-bs1-graph0-early0-c114688-cp4-ub512,12,12,6,6,True
+windows,iq3-control-base40-cuda0-d3-probabilistic-bs1-graph0-early0-c262144-cp4-ub512,12,12,6,6,True
+score-q6,q6-114688-layer-q8_0-L1-q4base-ub128,12,12,6,6,True
+score-q6,q6-57344-layer-f16-F0-q4base-ub128,12,12,6,6,True
+score-fixed,A1-original,12,12,6,6,True
+score-fixed,B1-fixed,11,12,6,6,True

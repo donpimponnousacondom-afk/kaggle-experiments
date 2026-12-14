@@ -1,0 +1,168 @@
+--- a/common/sampling.cpp
++++ b/common/sampling.cpp
+@@ -1,3 +1,41 @@
++
++#include <cstdio>
++#include <cstdlib>
++namespace {
++struct t4_schedule {
++    int id = 0;
++    int depth = 1;
++    float proposal = 1.0f;
++    float excess = 1.0f;
++    int guard = 0;
++    float floor = 0.0f;
++};
++static t4_schedule get_t4_schedule(int ceiling) {
++    t4_schedule value{};
++    value.depth = ceiling;
++    static const char * path = std::getenv("QWEN_LAB_SCHEDULE");
++    if (!path) {
++        return value;
++    }
++    // A private tmpfs control file, written atomically while the one slot is idle.
++    // Read once per block so no server process or request format changes are needed.
++    FILE * file = std::fopen(path, "r");
++    if (file) {
++        const int fields = std::fscanf(file, "%d %d %f %f %d %f",
++            &value.id, &value.depth, &value.proposal, &value.excess, &value.guard, &value.floor);
++        std::fclose(file);
++        if (fields == 6 && value.id > 0 && value.depth >= 1 && value.depth <= ceiling &&
++            value.proposal >= 0.10f && value.proposal <= 2.0f && value.excess >= 0.02f &&
++            value.excess <= 1.0f && value.guard >= 0 && value.guard <= 20 &&
++            value.floor >= 0.0f && value.floor < 1.0f) {
++            return value;
++        }
++    }
++    std::fprintf(stderr, "Invalid local T4 control file\n");
++    std::abort();
++}
++} // namespace
++#include <cstdlib>
+ #include "sampling.h"
+ 
+ #include "common.h"
+@@ -745,6 +783,14 @@
+     GGML_ASSERT(idxs.size()    == draft.size() + 1 && "idxs.size() must be draft.size() + 1");
+     GGML_ASSERT(draft_q.size() == draft.size() && "draft_q must have one entry per draft token");
+ 
++    const auto trial = get_t4_schedule(32);
++    const float factor = trial.excess;
++    const int guard = trial.guard;
++    static int logged = -1;
++    if (logged != trial.id) {
++        logged = trial.id;
++        LOG_INF("qwen_trial_verification id=%d excess=%.4f guard=%d\n", trial.id, factor, guard);
++    }
+     std::vector<llama_token> result;
+     result.reserve(idxs.size());
+ 
+@@ -800,7 +846,22 @@
+             }
+         }
+ 
+-        if (q_x > 0.0f && (p_x >= q_x || uni(gsmpl->rng) < p_x / q_x)) {
++        // A non-unit setting changes the sampling distribution. Default to stock.
++        float denom = q_x;
++        if (factor < 1.f && p_x > 0.0f && p_x < q_x && !masked && !gsmpl->grmr &&
++            !llama_vocab_is_control(llama_model_get_vocab(llama_get_model(ctx)), draft[i])) {
++            // Optional guard. Only boost tokens already high in the target ranking.
++            int rank = 1;
++            if (guard > 0) {
++                for (size_t j = 0; j < cur_p->size; ++j) {
++                    rank += p_of(j) > p_x;
++                }
++            }
++            if (guard == 0 || rank <= guard) {
++                denom = p_x + factor * (q_x - p_x);
++            }
++        }
++        if (q_x > 0.0f && (p_x >= q_x || uni(gsmpl->rng) < p_x / denom)) {
+             common_sampler_accept(gsmpl, draft[i], true);
+             result.push_back(draft[i]);
+             continue;
+--- a/common/speculative.cpp
++++ b/common/speculative.cpp
+@@ -1,3 +1,41 @@
++
++#include <cstdio>
++#include <cstdlib>
++namespace {
++struct t4_schedule {
++    int id = 0;
++    int depth = 1;
++    float proposal = 1.0f;
++    float excess = 1.0f;
++    int guard = 0;
++    float floor = 0.0f;
++};
++static t4_schedule get_t4_schedule(int ceiling) {
++    t4_schedule value{};
++    value.depth = ceiling;
++    static const char * path = std::getenv("QWEN_LAB_SCHEDULE");
++    if (!path) {
++        return value;
++    }
++    // A private tmpfs control file, written atomically while the one slot is idle.
++    // Read once per block so no server process or request format changes are needed.
++    FILE * file = std::fopen(path, "r");
++    if (file) {
++        const int fields = std::fscanf(file, "%d %d %f %f %d %f",
++            &value.id, &value.depth, &value.proposal, &value.excess, &value.guard, &value.floor);
++        std::fclose(file);
++        if (fields == 6 && value.id > 0 && value.depth >= 1 && value.depth <= ceiling &&
++            value.proposal >= 0.10f && value.proposal <= 2.0f && value.excess >= 0.02f &&
++            value.excess <= 1.0f && value.guard >= 0 && value.guard <= 20 &&
++            value.floor >= 0.0f && value.floor < 1.0f) {
++            return value;
++        }
++    }
++    std::fprintf(stderr, "Invalid local T4 control file\n");
++    std::abort();
++}
++} // namespace
++#include <cstdlib>
+ #include "speculative.h"
+ #include "../src/llama-ext.h"
+ 
+@@ -1706,6 +1744,13 @@
+     }
+ 
+     void draft(common_speculative_draft_params_vec & dparams) override {
++        const auto trial = get_t4_schedule(params.n_max);
++        static int logged = -1;
++        if (logged != trial.id) {
++            logged = trial.id;
++            LOG_INF("qwen_trial_draft id=%d depth=%d temp=%.4f floor=%.4f\n",
++                    trial.id, trial.depth, trial.proposal, trial.floor);
++        }
+         auto & ctx_dft = params.ctx_dft;
+ 
+         batch.clear();
+@@ -1725,7 +1770,7 @@
+ 
+             const int32_t n = (int32_t) dp.pos0;
+ 
+-            const int32_t n_draft = params.n_max;
++            const int32_t n_draft = trial.depth;
+             const int32_t n_block_tokens = n_draft + 1;
+             i_block_beg[seq_id] = batch.size();
+             n_block    [seq_id] = n_block_tokens;
+@@ -1763,7 +1808,7 @@
+             const bool sample = params.probabilistic && dp.result_q;
+ 
+             // greedy keeps temperature 1, sampling uses the target's
+-            const float temp = sample ? dp.temp : 1.0f;
++            const float temp = sample ? dp.temp * trial.proposal : 1.0f;
+ 
+             if (sample && dflash2_seed[seq_id] != dp.seed) {
+                 dflash2_seed[seq_id] = dp.seed;
+@@ -1790,7 +1835,7 @@
+                         probs[k] = std::exp((scores[k] - scores[predecessor]) / temp);
+                         sum += probs[k];
+                     }
+-                    if (1.0f / sum < params.p_min) {
++                    if (1.0f / sum < params.p_min || (i > 1 && 1.0f / sum < trial.floor)) {
+                         break;
+                     }
+                     for (int32_t k = 0; k < top_k; ++k) {

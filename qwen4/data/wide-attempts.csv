@@ -1,0 +1,16 @@
+run,slots,kv,step,policy,outcome
+wide-q6,114688,q8_0,reference,on demand,missing token count
+wide-q6,114688,q8_0,fixedA0,on demand,output
+wide-q6,114688,q8_0,fixedA1,on demand,connection failure
+wide-q6,114688,q8_0,writeA0,on demand,output
+wide-q6,114688,q8_0,eager,RAM,CUDA out of memory
+wide-q6,114688,q8_0,fixedB0,RAM,CUDA out of memory
+wide-q6,114688,q8_0,fixedB1,RAM,CUDA out of memory
+wide-q6,114688,q8_0,fixedB3,RAM,CUDA out of memory
+wide-q6,114688,q8_0,fixedB2,RAM,CUDA out of memory
+wide-q6,114688,q8_0,writeB0,RAM,CUDA out of memory
+wide-q6,114688,q8_0,writeB1,RAM,CUDA out of memory
+wide-q6,114688,q8_0,repeatBase,on demand,output
+wide-q6,114688,q8_0,fixedA3,on demand,connection failure
+wide-q6,114688,q8_0,fixedA2,on demand,output
+wide-q6,114688,q8_0,writeA1,on demand,connection failure

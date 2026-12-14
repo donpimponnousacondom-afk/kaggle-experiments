@@ -1,0 +1,155 @@
+--- a/src/llama-context.h
++++ b/src/llama-context.h
+@@ -462,6 +462,19 @@
+     llm_graph_result_ptr gf_res_reserve;
+ 
+     llm_graph_result * gf_res_prev_active = nullptr;
++
++    // The DFlash2 draft alternates between embedding injection and a token
++    // block. Both normally occupy slot zero. Each saved allocation belongs
++    // to the scheduler that planned it, including its inputs and copies.
++    ggml_backend_sched_ptr dflash_other_sched;
++    llm_graph_result_ptr dflash_other_res;
++    llm_graph_result * dflash_other_active = nullptr;
++    bool dflash_tokens = false;
++    bool dflash_slots = false;
++    int64_t dflash_calls = 0;
++    int64_t dflash_hits = 0;
++    void dflash_select(bool tokens);
++
+ 
+     // host buffer for the model output (logits and embeddings)
+     ggml_backend_buffer_ptr buf_output;
+--- a/src/llama-context.cpp
++++ b/src/llama-context.cpp
+@@ -386,6 +386,10 @@
+     cparams.training = false;
+ 
+     {
++        const char * enable = getenv("QWEN_LAB_SLOTS");
++        dflash_slots = enable && enable[0] == '1' && enable[1] == '\0'
++            && model.arch == LLM_ARCH_DFLASH && model.hparams.dflash_selector_top_k > 0
++            && cparams.n_seq_max == 1;
+         const char * LLAMA_GRAPH_REUSE_DISABLE = getenv("LLAMA_GRAPH_REUSE_DISABLE");
+         graph_reuse_disable = LLAMA_GRAPH_REUSE_DISABLE ? (atoi(LLAMA_GRAPH_REUSE_DISABLE) != 0) : graph_reuse_disable;
+ 
+@@ -633,6 +637,11 @@
+     // wait for any pending asynchronous copies into the output buffers before they are freed
+     synchronize();
+ 
++    // The memory accounting below refers to the original reservation.
++    if (dflash_tokens) {
++        dflash_select(false);
++    }
++
+     // the MoE cache reads its counters from the devices
+     moe_cache.reset();
+ 
+@@ -786,6 +795,32 @@
+     sched_params_cur = params;
+ }
+ 
++
++void llama_context::dflash_select(bool tokens) {
++    if (tokens == dflash_tokens) {
++        return;
++    }
++    if (!dflash_other_sched) {
++        const auto & p = sched_params_cur;
++        dflash_other_sched.reset(ggml_backend_sched_new(backend_ptrs.data(), backend_buft.data(),
++                    backend_ptrs.size(), p.max_nodes, p.parallel, p.op_offload));
++        ggml_backend_sched_set_copy_callback(dflash_other_sched.get(), sched_copy_experts, this);
++        ggml_backend_sched_set_realloc_callback(dflash_other_sched.get(), sched_graph_realloc, this);
++        dflash_other_res = std::make_unique<llm_graph_result>(p.max_nodes);
++        LLAMA_LOG_INFO("DRAFT_CACHE enabled max_nodes=%zu\n", p.max_nodes);
++    }
++    // Both schedulers share the same ordered backend streams. Swap before
++    // building graph parameters, and stay on this scheduler through output
++    // extraction. Only the no-logit slot has its own saved graph.
++    if (gf_res_prev_active != gf_res_prev[0].get()) {
++        gf_res_prev_active = nullptr;
++    }
++    std::swap(sched, dflash_other_sched);
++    std::swap(gf_res_prev[0], dflash_other_res);
++    std::swap(gf_res_prev_active, dflash_other_active);
++    dflash_tokens = tokens;
++}
++
+ void llama_context::sched_reserve() {
+     if (!sched_need_reserve) {
+         return;
+@@ -808,6 +843,11 @@
+ 
+     gf_res_prev_active = nullptr;
+ 
++    // A changed reservation invalidates both graph allocations.
++    dflash_other_active = nullptr;
++    dflash_other_res.reset();
++    dflash_other_sched.reset();
++    dflash_tokens = false;
+     gf_res_reserve->set_max_nodes(max_nodes);
+     gf_res_reserve->reset();
+     for (auto & res : gf_res_prev) {
+@@ -1061,7 +1101,7 @@
+         for (auto & res : gf_res_prev) {
+             res->reset();
+         }
+-        gf_res_prev_active = nullptr;
++        dflash_other_active = gf_res_prev_active = nullptr;
+ 
+         if (!mctx->apply()) {
+             LLAMA_LOG_ERROR("%s: failed to apply memory update\n", __func__);
+@@ -1846,6 +1886,13 @@
+         return nullptr;
+     }
+ 
++    if (dflash_slots) {
++        dflash_select(n_outputs == 0 && !ubatch.embd && !ubatch.embd_row && ubatch.token);
++        if (dflash_tokens) {
++            ++dflash_calls;
++        }
++    }
++
+     auto * res = get_gf_res_prev();
+     auto * gf  = res->get_gf();
+ 
+@@ -1856,6 +1903,9 @@
+     if (!graph_reuse_disable && gf_res_prev_active == res && res->can_reuse(gparams)) {
+         //LLAMA_LOG_DEBUG("%s: reusing previous graph\n", __func__);
+ 
++        if (dflash_tokens) {
++            ++dflash_hits;
++        }
+         n_reused++;
+     } else {
+         gf_res_prev_active = nullptr;
+@@ -1893,6 +1943,11 @@
+         res->set_inputs(&ubatch);
+ 
+         //LLAMA_LOG_INFO("graph set inputs time: %.3f ms\n", (ggml_time_us() - t_start_us)/1000.0);
++    }
++
++    if (dflash_tokens && (dflash_calls == 2 || dflash_calls == 20 || dflash_calls % 200 == 0)) {
++        LLAMA_LOG_INFO("DRAFT_CACHE calls=%lld hits=%lld tokens=%u\n",
++                (long long) dflash_calls, (long long) dflash_hits, ubatch.n_tokens);
+     }
+ 
+     const auto status = graph_compute(res->get_gf(), ubatch.n_tokens > 1);
+@@ -3066,7 +3121,7 @@
+     for (auto & res : gf_res_prev) {
+         res->reset();
+     }
+-    gf_res_prev_active = nullptr;
++    dflash_other_active = gf_res_prev_active = nullptr;
+ 
+     // store the n_outputs as it is, and restore it afterwards
+     // TODO: not sure if needed, might simplify in the future by removing this
+@@ -4383,7 +4438,7 @@
+             const auto gparams = graph_params(res, ubatch, mctx.get(), ctx_type_to_graph_type(cparams.ctx_type));
+ 
+             // the optimizer graph is allocated outside sched, so the next decode must rebuild
+-            gf_res_prev_active = nullptr;
++            dflash_other_active = gf_res_prev_active = nullptr;
+             res->reset();
+ 
+             auto * gf = model.build_graph(gparams);

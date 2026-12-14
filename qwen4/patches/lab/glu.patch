@@ -1,0 +1,108 @@
+--- a/ggml/src/ggml-cuda/fusion.cu
++++ b/ggml/src/ggml-cuda/fusion.cu
+@@ -20,6 +20,8 @@
+ #include "unary.cuh"
+ 
+ #include <cstring>
++#include <cstdlib>
++#include <atomic>
+ #include <initializer_list>
+ 
+ // the weight scale forms that the fused gate/up/GLU kernels apply: per-tensor or per-expert, NVFP4 (mmvq/mmq) or F8 (mmvf)
+@@ -148,7 +150,7 @@
+     return use_mul_mat_vec_f;
+ }
+ 
+-bool ggml_cuda_should_fuse_mul_mat_vec_q(const ggml_tensor * tensor) {
++static bool t4_fuse_mmvq(const ggml_tensor * tensor, bool plain_pair) {
+     ggml_tensor *       src0 = tensor->src[0];
+     ggml_tensor *       src1 = tensor->src[1];
+     const ggml_tensor * dst  = tensor;
+@@ -165,9 +167,17 @@
+     if (cc < GGML_CUDA_CC_VOLTA) {
+         return false;
+     }
+-    //we only support fusion for ncols_dst = 1
++    // Probe only bias-free dense gate/up pairs. The bias path can broadcast
++    // one column across a batch, so it must retain the single-column guard.
+     if (tensor->op == GGML_OP_MUL_MAT && dst->ne[1] != 1) {
+-        return false;
++        static const bool enabled = std::getenv("QWEN_TEST_T4_GLU") != nullptr;
++        const ggml_type type = src0->type;
++        if (!enabled || !plain_pair || cc != GGML_CUDA_CC_TURING ||
++            dst->ne[1] < 2 || dst->ne[1] > 4 || dst->ne[2] != 1 || dst->ne[3] != 1 ||
++            src1->type != GGML_TYPE_F32 || !ggml_is_contiguous(src1) ||
++            !(type == GGML_TYPE_Q8_0 || type == GGML_TYPE_Q4_K || type == GGML_TYPE_Q5_K || type == GGML_TYPE_Q6_K || type == GGML_TYPE_IQ4_XS || type == GGML_TYPE_IQ3_XXS)) {
++            return false;
++        }
+     }
+ 
+     if (tensor->op == GGML_OP_MUL_MAT_ID && dst->ne[2] > get_mmvq_mmid_max_batch(src0->type, cc)) {
+@@ -180,6 +190,10 @@
+     }
+ 
+     return use_mul_mat_vec_q;
++}
++
++bool ggml_cuda_should_fuse_mul_mat_vec_q(const ggml_tensor * tensor) {
++    return t4_fuse_mmvq(tensor, false);
+ }
+ 
+ static bool ggml_cuda_match_shared_expert(const ggml_cgraph * graph, int routed_idx, int shared_idx) {
+@@ -1075,7 +1089,7 @@
+ 
+         if (ggml_cuda_should_fuse_mul_mat(ffn_up, ffn_gate, glu)) {
+             // mmvq quantizes src1 into a pool buffer before the matmul writes, so the output may overlap src1
+-            const bool src1_quantized = !ggml_cuda_should_fuse_mul_mat_vec_f(ffn_up, ffn_gate) && ggml_cuda_should_fuse_mul_mat_vec_q(ffn_up);
++            const bool src1_quantized = !ggml_cuda_should_fuse_mul_mat_vec_f(ffn_up, ffn_gate) && t4_fuse_mmvq(ffn_up, ggml_get_glu_op(glu) == GGML_GLU_OP_SWIGLU);
+             int out_nodes[] = { node_idx + 2 };
+             return ggml_cuda_check_fusion_memory_ranges(cgraph, node_idx, (int)ops.size(), out_nodes, 1, src1_quantized ? ffn_up->src[1] : nullptr);
+         }
+@@ -3026,7 +3040,14 @@
+                 break;
+             }
+ 
+-            if (ggml_cuda_should_fuse_mul_mat_vec_q(up)) {
++            if (t4_fuse_mmvq(up, ggml_get_glu_op(glu) == GGML_GLU_OP_SWIGLU)) {
++                if (!ids && up->ne[1] > 1) {
++                    static std::atomic<bool> reported[GGML_TYPE_COUNT][5]{};
++                    if (!reported[src0->type][up->ne[1]].load() && !reported[src0->type][up->ne[1]].exchange(true)) {
++                        GGML_LOG_WARN("T4_SWIGLU type=%s cols=%d k=%d rows=%d\n",
++                                ggml_type_name(src0->type), int(up->ne[1]), int(src0->ne[0]), int(src0->ne[1]));
++                    }
++                }
+                 ggml_cuda_mm_fusion_args_host fusion_data{};
+                 fusion_data.gate       = gate->src[0];
+                 fusion_data.x_scale    = ggml_get_src_scale(up, 0);
+--- a/ggml/src/ggml-cuda/mmvq.cu
++++ b/ggml/src/ggml-cuda/mmvq.cu
+@@ -1187,7 +1187,7 @@
+ 
+     const bool has_fusion = fusion.gate != nullptr || fusion.x_bias != nullptr || fusion.gate_bias != nullptr ||
+                             fusion.x_scale != nullptr || fusion.gate_scale != nullptr;
+-    if constexpr (c_ncols_dst == 1) {
++    if constexpr (c_ncols_dst == 1 || (c_ncols_dst <= 4 && (type == GGML_TYPE_Q8_0 || type == GGML_TYPE_Q4_K || type == GGML_TYPE_Q5_K || type == GGML_TYPE_Q6_K || type == GGML_TYPE_IQ4_XS || type == GGML_TYPE_IQ3_XXS))) {
+         if (has_fusion) {
+             const ggml_cuda_kernel_launch_params launch_params = ggml_cuda_kernel_launch_params(block_nums, block_dims, nbytes_shared, stream);
+             ggml_cuda_kernel_launch(mul_mat_vec_q<type, c_ncols_dst, true, small_k, halve_iters>, launch_params,
+@@ -1198,7 +1198,7 @@
+         }
+     }
+ 
+-    GGML_ASSERT(!has_fusion && "fusion only supported for ncols_dst=1");
++    GGML_ASSERT(!has_fusion && "unsupported fused MMVQ width");
+ 
+     const ggml_cuda_kernel_launch_params launch_params = ggml_cuda_kernel_launch_params(block_nums, block_dims, nbytes_shared, stream);
+     ggml_cuda_kernel_launch(mul_mat_vec_q<type, c_ncols_dst, false, small_k, halve_iters>, launch_params,
+@@ -1614,7 +1614,10 @@
+     if (fusion) {
+         const int cc = ggml_cuda_info().devices[ggml_cuda_get_device()].cc;
+         GGML_ASSERT( !ids || dst->ne[2] <= get_mmvq_mmid_max_batch(src0->type, cc));
+-        GGML_ASSERT(  ids || dst->ne[1] == 1);
++        GGML_ASSERT(ids || dst->ne[1] == 1 ||
++                    (cc == GGML_CUDA_CC_TURING && dst->ne[1] <= 4 && fusion->gate && !fusion->x_bias &&
++                     !fusion->gate_bias && !fusion->x_scale && !fusion->gate_scale &&
++                     fusion->glu_op == GGML_GLU_OP_SWIGLU));
+         // Scale fusion is only allowed for NVFP4 currently as the cost of checking this at run-time in the prologue is
+         // non-negligible for some models such as gpt-oss-20b
+         GGML_ASSERT((fusion->x_scale == nullptr && fusion->gate_scale == nullptr) || src0->type == GGML_TYPE_NVFP4);

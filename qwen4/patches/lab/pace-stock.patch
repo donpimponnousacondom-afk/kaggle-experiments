@@ -1,0 +1,309 @@
+--- a/common/sampling.cpp
++++ b/common/sampling.cpp
+@@ -1,3 +1,45 @@
++
++#include <cstdio>
++#include <cstdlib>
++namespace {
++struct t4_schedule {
++    int id = 0;
++    int depth = 1;
++    float proposal = 1.0f;
++    float excess = 1.0f;
++    int guard = 0;
++    float floor = 0.0f;
++    int window = 0;
++    float tail = 1.f;
++    float bonus = 0.f;
++};
++static t4_schedule get_t4_schedule(int ceiling) {
++    t4_schedule value{};
++    value.depth = ceiling;
++    static const char * path = std::getenv("QWEN_LAB_SCHEDULE");
++    if (!path) {
++        return value;
++    }
++    // A private tmpfs control file, written atomically while the one slot is idle.
++    // Read once per block so no server process or request format changes are needed.
++    FILE * file = std::fopen(path, "r");
++    if (file) {
++        const int fields = std::fscanf(file, "%d %d %f %f %d %f %d %f %f",
++            &value.id, &value.depth, &value.proposal, &value.excess, &value.guard, &value.floor, &value.window, &value.tail, &value.bonus);
++        std::fclose(file);
++        if (fields == 9 && value.window >= 0 && value.window <= 4 &&
++            value.tail >= .2f && value.tail <= 3.f && value.bonus >= -1.f && value.bonus <= 3.f && value.id > 0 && value.depth >= 1 && value.depth <= ceiling &&
++            value.proposal >= 0.10f && value.proposal <= 2.0f && value.excess >= 0.02f &&
++            value.excess <= 1.0f && value.guard >= 0 && value.guard <= 20 &&
++            value.floor >= 0.0f && value.floor < 1.0f) {
++            return value;
++        }
++    }
++    std::fprintf(stderr, "Invalid local T4 control file\n");
++    std::abort();
++}
++} // namespace
++#include <cstdlib>
+ #include "sampling.h"
+ 
+ #include "common.h"
+@@ -745,6 +787,14 @@
+     GGML_ASSERT(idxs.size()    == draft.size() + 1 && "idxs.size() must be draft.size() + 1");
+     GGML_ASSERT(draft_q.size() == draft.size() && "draft_q must have one entry per draft token");
+ 
++    const auto trial = get_t4_schedule(32);
++    const float factor = trial.excess;
++    const int guard = trial.guard;
++    static int logged = -1;
++    if (logged != trial.id) {
++        logged = trial.id;
++        LOG_INF("qwen_trial_verification id=%d excess=%.4f guard=%d\n", trial.id, factor, guard);
++    }
+     std::vector<llama_token> result;
+     result.reserve(idxs.size());
+ 
+@@ -800,7 +850,22 @@
+             }
+         }
+ 
+-        if (q_x > 0.0f && (p_x >= q_x || uni(gsmpl->rng) < p_x / q_x)) {
++        // A non-unit setting changes the sampling distribution. Default to stock.
++        float denom = q_x;
++        if (factor < 1.f && p_x > 0.0f && p_x < q_x && !masked && !gsmpl->grmr &&
++            !llama_vocab_is_control(llama_model_get_vocab(llama_get_model(ctx)), draft[i])) {
++            // Optional guard. Only boost tokens already high in the target ranking.
++            int rank = 1;
++            if (guard > 0) {
++                for (size_t j = 0; j < cur_p->size; ++j) {
++                    rank += p_of(j) > p_x;
++                }
++            }
++            if (guard == 0 || rank <= guard) {
++                denom = p_x + factor * (q_x - p_x);
++            }
++        }
++        if (q_x > 0.0f && (p_x >= q_x || uni(gsmpl->rng) < p_x / denom)) {
+             common_sampler_accept(gsmpl, draft[i], true);
+             result.push_back(draft[i]);
+             continue;
+--- a/common/speculative.cpp
++++ b/common/speculative.cpp
+@@ -1,3 +1,120 @@
++// Independent state for one draft stream. No wall-clock based decisions.
++#include <algorithm>
++#include <cmath>
++#include <cstdint>
++#include <vector>
++struct t4_pace {
++    int window = 0;
++    int previous = 0;
++    int age = 0;
++    int streak = 0;
++    int rounds = 0;
++    int long_rounds = 0;
++    int switches = 0;
++    float recent = 0.60f;
++
++    void accept(int n) {
++        if (previous < 1) {
++            return;
++        }
++        // Only the prefix through the first rejection was observed.
++        const int checked = std::min(n + 1, previous);
++        const float fraction = (float) n / (float) checked;
++        recent += 0.30f * (std::min(fraction, 1.0f) - recent);
++        streak = n >= previous ? streak + 1 : 0;
++        previous = 0;
++    }
++    int choose(int maximum, int policy) {
++        const int short_window = std::min(maximum, 2);
++        int next = maximum;
++        if (policy) {
++            if (window == 0) window = short_window;
++            next = window;
++            if (policy == 1) {
++                next = streak >= 2 ? maximum : short_window;
++            } else if (policy == 2 && age >= 4) {
++                if (recent > .78f) next = maximum;
++                if (recent < .59f) next = short_window;
++            } else if (policy == 3 && age >= 8) {
++                if (recent > .68f) next = maximum;
++                if (recent < .46f) next = short_window;
++            } else if (policy == 4 && age >= 3) {
++                if (recent > .79f) next = maximum;
++                if (recent >= .53f && recent < .69f) next = std::min(maximum, 3);
++                if (recent < .45f) next = 1;
++            }
++        }
++        if (window != next) {
++            if (window) ++switches;
++            age = 0;
++        }
++        window = next;
++        ++age;
++        ++rounds;
++        if (next == maximum) ++long_rounds;
++        previous = next;
++        return next;
++    }
++    // Optional factor for the *proposal* only. Biasing a proposal is valid
++    // with standard verification as long as it receives its actual q.
++    static float predictability(const float * branch, int k, float temp) {
++        const float peak = *std::max_element(branch, branch + k);
++        if (!std::isfinite(peak)) return 1.f / k;
++        float mass = 0.f;
++        for (int j=0; j<k; ++j) {
++            mass += std::exp((branch[j] - peak) / temp);
++        }
++        return 1.f / mass;
++    }
++    static void favor_next(float * weights, const float * next, int k, float temp, float bias) {
++        for (int j=0; j<k; ++j) {
++            weights[j] *= std::pow(predictability(next + j*k, k, temp), bias);
++        }
++    }
++};
++
++
++#include <cstdio>
++#include <cstdlib>
++namespace {
++struct t4_schedule {
++    int id = 0;
++    int depth = 1;
++    float proposal = 1.0f;
++    float excess = 1.0f;
++    int guard = 0;
++    float floor = 0.0f;
++    int window = 0;
++    float tail = 1.f;
++    float bonus = 0.f;
++};
++static t4_schedule get_t4_schedule(int ceiling) {
++    t4_schedule value{};
++    value.depth = ceiling;
++    static const char * path = std::getenv("QWEN_LAB_SCHEDULE");
++    if (!path) {
++        return value;
++    }
++    // A private tmpfs control file, written atomically while the one slot is idle.
++    // Read once per block so no server process or request format changes are needed.
++    FILE * file = std::fopen(path, "r");
++    if (file) {
++        const int fields = std::fscanf(file, "%d %d %f %f %d %f %d %f %f",
++            &value.id, &value.depth, &value.proposal, &value.excess, &value.guard, &value.floor, &value.window, &value.tail, &value.bonus);
++        std::fclose(file);
++        if (fields == 9 && value.window >= 0 && value.window <= 4 &&
++            value.tail >= .2f && value.tail <= 3.f && value.bonus >= -1.f && value.bonus <= 3.f && value.id > 0 && value.depth >= 1 && value.depth <= ceiling &&
++            value.proposal >= 0.10f && value.proposal <= 2.0f && value.excess >= 0.02f &&
++            value.excess <= 1.0f && value.guard >= 0 && value.guard <= 20 &&
++            value.floor >= 0.0f && value.floor < 1.0f) {
++            return value;
++        }
++    }
++    std::fprintf(stderr, "Invalid local T4 control file\n");
++    std::abort();
++}
++} // namespace
++#include <cstdlib>
+ #include "speculative.h"
+ #include "../src/llama-ext.h"
+ 
+@@ -1675,6 +1792,12 @@
+ // DFlash2: walks the lattice of the selector over the top-k candidates of the block
+ struct common_speculative_impl_draft_dflash2 final : public common_speculative_impl_draft_dflash {
+     int32_t selector_top_k = 0;
++    std::vector<t4_pace> pace;
++    void accept(llama_seq_id seq_id, uint16_t n, bool other) override {
++        if (!other && seq_id >= 0 && (size_t) seq_id < pace.size()) {
++            pace[seq_id].accept(n);
++        }
++    }
+ 
+     // probabilistic drafting: one generator per sequence and the seed it was last seeded with (-1: reseed)
+     std::vector<std::mt19937> dflash2_rng;
+@@ -1685,6 +1808,7 @@
+     {
+         selector_top_k = llama_model_dflash_selector_top_k(llama_get_model(this->params.ctx_dft));
+         dflash2_rng.resize(n_seq);
++        pace.resize(n_seq);
+         dflash2_seed.assign(n_seq, -1);
+ 
+         // DFlash2 reads its selector lattice from h_nextn and never consumes raw logits
+@@ -1700,12 +1824,20 @@
+         if (seq_id >= 0 && seq_id < (llama_seq_id) n_seq) {
+             // reseed per request rather than per round, or two identical requests differ
+             dflash2_seed[seq_id] = -1;
++            pace[seq_id] = {};
+         }
+ 
+         common_speculative_impl_draft_dflash::begin(seq_id, prompt);
+     }
+ 
+     void draft(common_speculative_draft_params_vec & dparams) override {
++        const auto trial = get_t4_schedule(params.n_max);
++        static int logged = -1;
++        if (logged != trial.id) {
++            logged = trial.id;
++            LOG_INF("qwen_trial_draft id=%d depth=%d temp=%.4f floor=%.4f\n",
++                    trial.id, trial.depth, trial.proposal, trial.floor);
++        }
+         auto & ctx_dft = params.ctx_dft;
+ 
+         batch.clear();
+@@ -1725,7 +1857,12 @@
+ 
+             const int32_t n = (int32_t) dp.pos0;
+ 
+-            const int32_t n_draft = params.n_max;
++            const int32_t n_draft = pace[seq_id].choose(trial.depth, trial.window);
++            const auto & state = pace[seq_id];
++            if (state.rounds == 1 || state.rounds % 128 == 0) {
++                LOG_INF("qwen_trial_pace id=%d window=%d tail=%.4f bonus=%.4f rounds=%d max=%d switches=%d\n",
++                        trial.id, trial.window, trial.tail, trial.bonus, state.rounds, state.long_rounds, state.switches);
++            }
+             const int32_t n_block_tokens = n_draft + 1;
+             i_block_beg[seq_id] = batch.size();
+             n_block    [seq_id] = n_block_tokens;
+@@ -1763,7 +1900,7 @@
+             const bool sample = params.probabilistic && dp.result_q;
+ 
+             // greedy keeps temperature 1, sampling uses the target's
+-            const float temp = sample ? dp.temp : 1.0f;
++            const float temp = sample ? dp.temp * trial.proposal : 1.0f;
+ 
+             if (sample && dflash2_seed[seq_id] != dp.seed) {
+                 dflash2_seed[seq_id] = dp.seed;
+@@ -1786,11 +1923,23 @@
+                     // softmax(scores / temp) at the argmax, i.e. 1 / sum(exp((s_k - s_max) / temp))
+                     probs.resize(top_k);
+                     float sum = 0.0f;
++                    const float position = (i - 1.f) / std::max(1, n_block_tokens - 2);
++                    const float scale = temp * (1.f + position * (trial.tail - 1.f));
+                     for (int32_t k = 0; k < top_k; ++k) {
+-                        probs[k] = std::exp((scores[k] - scores[predecessor]) / temp);
++                        probs[k] = std::exp((scores[k] - scores[predecessor]) / scale);
+                         sum += probs[k];
+                     }
+-                    if (1.0f / sum < params.p_min) {
++                    // This is a look-ahead proposal, never a change to the verifier.
++                    // Write the same normalized q that is later sampled into result_q.
++                    float best_weight = 1.f;
++                    if (sample && trial.bonus != 0.f && i + 1 < n_block_tokens) {
++                        const float * next = lattice + (size_t) (beg + i + 1) * n_embd_dec + top_k;
++                        t4_pace::favor_next(probs.data(), next, top_k, dp.temp, trial.bonus);
++                        sum = 0.f;
++                        for (const float prob : probs) sum += prob;
++                        best_weight = *std::max_element(probs.begin(), probs.end());
++                    }
++                    if (best_weight / sum < params.p_min || (i > 1 && best_weight / sum < trial.floor)) {
+                         break;
+                     }
+                     for (int32_t k = 0; k < top_k; ++k) {
+@@ -1824,6 +1973,7 @@
+                 result.push_back((llama_token) row[predecessor]);
+             }
+ 
++            pace[seq_id].previous = (int) result.size();
+             if (result.size() < (size_t) params.n_min) {
+                 result.clear();
+                 if (sample) {

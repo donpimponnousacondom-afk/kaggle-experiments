@@ -1,0 +1,48 @@
+--- a/ggml/src/ggml-cuda/getrows.cu
++++ b/ggml/src/ggml-cuda/getrows.cu
+@@ -1,6 +1,18 @@
+ #include "getrows.cuh"
+ #include "dequantize.cuh"
+ #include "convert.cuh"
++#include <cstdio>
++
++// IQ4_NL encodes 32 values in each block. Decode the low and high
++// nibbles of one byte when the row is shorter than a K super-block.
++static __device__ __forceinline__ void dequantize_iq4_nl_pair(
++        const void * vx, const int64_t ib, const int iqs, float2 & v) {
++    const block_iq4_nl * x = (const block_iq4_nl *) vx;
++    const float d = (float) x[ib].d;
++    const uint8_t q = x[ib].qs[iqs];
++    v.x = d * kvalues_iq4nl[q & 15];
++    v.y = d * kvalues_iq4nl[q >> 4];
++}
+ 
+ template<int qk, int qr, dequantize_kernel_t dequantize_kernel, typename dst_t>
+ static __global__ void k_get_rows(
+@@ -397,6 +409,16 @@
+                 ne00, nb01, nb02, nb03, ne10, ne11, ne12, nb10, nb11, nb12, nb1, nb2, nb3, stream);
+             break;
+         case GGML_TYPE_IQ4_NL:
++            if (ne00 == 128) {
++                static const bool logged = []() {
++                    std::fprintf(stderr, "T4_IQ4_NL_GET_ROWS width=128 block=32\n");
++                    return true;
++                }();
++                (void) logged;
++                get_rows_cuda_q<QK4_NL, QR4_NL, dequantize_iq4_nl_pair>(src0_d, src1_d, dst_d,
++                    ne00, nb01, nb02, nb03, ne10, ne11, ne12, nb10, nb11, nb12, nb1, nb2, nb3, stream);
++                break;
++            }
+             get_rows_cuda_kq<32, dst_t, dequantize_iq4_nl<dst_t>>(src0_d, src1_d, dst_d,
+                 ne00, nb01, nb02, nb03, ne10, ne11, ne12, nb10, nb11, nb12, nb1, nb2, nb3, stream);
+             break;
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -4359,6 +4359,7 @@
+                     case GGML_TYPE_IQ4_XS:
+                         return true;
+                     case GGML_TYPE_IQ4_NL:
++                        return op->src[0]->ne[0] == 128 || op->src[0]->ne[0] % QK_K == 0;
+                     case GGML_TYPE_MXFP4:
+                         // 32-value sub-blocks, the row size does not guarantee
+                         // the QK_K super-blocks the get_rows kernel iterates on

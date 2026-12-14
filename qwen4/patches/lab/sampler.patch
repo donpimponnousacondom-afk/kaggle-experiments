@@ -1,0 +1,127 @@
+--- a/src/llama-sampler.h
++++ b/src/llama-sampler.h
+@@ -44,3 +44,7 @@
+         int32_t dry_allowed_length,
+         int32_t dry_penalty_last_n,
+         const std::vector<std::vector<llama_token>> & seq_breakers);
++
++// Private single-stream speed experiment. The default retains the regular sampler.
++int llama_t4_sampler_mode();
++int32_t llama_t4_batch_k(const llama_sampler * sampler);
+--- a/src/llama-sampler.cpp
++++ b/src/llama-sampler.cpp
+@@ -731,6 +731,13 @@
+     delete chain;
+ }
+ 
++int llama_t4_sampler_mode() {
++    static const char * flag = std::getenv("QWEN_LAB_SAMPLER");
++    return flag ? std::atoi(flag) : 0;
++}
++
++static int32_t llama_t4_k(const llama_sampler * smpl);
++
+ static bool llama_sampler_chain_backend_init(
+         struct llama_sampler       * smpl,
+         ggml_backend_buffer_type_t   buft,
+@@ -761,6 +768,11 @@
+ 
+         smpl.is_backend = cur_prefix;
+         backend_prefix = cur_prefix;
++        // The CPU chain skips exactly the prefix already applied on the GPU.
++        const int mode = llama_t4_sampler_mode();
++        if (cur_prefix && (mode == 1 || mode == 2) && llama_t4_k(smpl.ptr) > 0) {
++            backend_prefix = false;
++        }
+ 
+         res = res && cur_prefix;
+     }
+@@ -1522,6 +1534,33 @@
+     /* .backend_reset     = */ nullptr,
+     /* .copy_state        = */ llama_sampler_backend_copy_state<llama_sampler_top_k>,
+ };
++
++static int32_t llama_t4_k(const llama_sampler * smpl) {
++    return smpl->iface == &llama_sampler_top_k_i ?
++        static_cast<const llama_sampler_top_k *>(smpl->ctx)->k : 0;
++}
++
++int32_t llama_t4_batch_k(const llama_sampler * sampler) {
++    if (!sampler || sampler->iface != &llama_sampler_chain_i) {
++        return 0;
++    }
++    const auto * chain = static_cast<const llama_sampler_chain *>(sampler->ctx);
++    int32_t k = 0;
++    for (const auto & part : chain->samplers) {
++        if (!part.is_backend) {
++            break;
++        }
++        // Never skip an active logit bias, penalty, grammar, or second transform.
++        if (part.ptr->iface == &llama_sampler_empty_i) {
++            continue;
++        }
++        if (k || !llama_t4_k(part.ptr)) {
++            return 0;
++        }
++        k = llama_t4_k(part.ptr);
++    }
++    return k;
++}
+ 
+ struct llama_sampler * llama_sampler_init_top_k(int32_t k) {
+     const bool is_empty = (k <= 0);
+--- a/src/llama-graph.cpp
++++ b/src/llama-graph.cpp
+@@ -4787,7 +4787,51 @@
+     GGML_ASSERT(res->t_logits != nullptr && "missing t_logits tensor");
+ 
+     // the padding row gives the chains without a row of the ubatch a valid input, even with no output at all
+-    ggml_tensor * logits_t = ggml_pad(ctx0, res->t_logits, 0, 1, 0, 0);
++    // One sequence, top-k first, whole rows of logits. All remaining samplers
++    // are handled by the regular CPU chain using the selected IDs and logits.
++    const int mode = llama_t4_sampler_mode();
++    if (mode == 2 && n_rows && samplers.size() == 1 && sampling_rows.size() == 1 &&
++            samplers.begin()->first == sampling_rows.begin()->first &&
++            n_rows <= cparams.n_outputs_max_per_seq && n_rows == ggml_nrows(res->t_logits) &&
++            ggml_is_contiguous(res->t_logits) && res->t_logits->type == GGML_TYPE_F32) {
++        const int32_t k = llama_t4_batch_k(samplers.begin()->second);
++        const int64_t vocab = res->t_logits->ne[0];
++        if (k > 0 && k <= vocab) {
++            auto * flat   = ggml_reshape_2d(ctx0, res->t_logits, vocab, n_rows);
++            auto * ids    = ggml_top_k(ctx0, flat, k);
++            auto * scores = ggml_get_rows(ctx0, ggml_reshape_3d(ctx0, flat, 1, vocab, n_rows), ids);
++            res->t_sampling_all.push_back(ids);
++            res->t_sampling_all.push_back(scores);
++            for (uint32_t i = 0; i < n_rows; ++i) {
++                auto * keep_ids    = ggml_view_1d(ctx0, ids,    k, i*ids->nb[1]);
++                auto * keep_scores = ggml_view_1d(ctx0, scores, k, i*scores->nb[2]);
++                res->t_candidates[i]     = keep_ids;
++                res->t_sampled_logits[i] = keep_scores;
++                res->t_sampling_all.push_back(keep_ids);
++                res->t_sampling_all.push_back(keep_scores);
++                ggml_build_forward_expand(gf, keep_ids);
++                ggml_build_forward_expand(gf, keep_scores);
++            }
++            static thread_local uint32_t seen = 0;
++            if (n_rows < 32 && !(seen & (1u << n_rows))) {
++                seen |= 1u << n_rows;
++                LLAMA_LOG_INFO("T4_LAB_SAMPLER mode=2 batch=%u k=%d\n", n_rows, k);
++            }
++            return;
++        }
++    }
++
++    // The fallback with zero active rows still needs a padding row.
++    const bool direct = n_rows && (mode == 3 || mode == 4) && ggml_nrows(res->t_logits) >= n_rows;
++    ggml_tensor * logits_t = direct ? res->t_logits : ggml_pad(ctx0, res->t_logits, 0, 1, 0, 0);
++    if (mode > 0 && n_rows && samplers.size() == 1) {
++        static thread_local uint32_t seen = 0;
++        if (n_rows < 32 && !(seen & (1u << n_rows))) {
++            seen |= 1u << n_rows;
++            LLAMA_LOG_INFO("T4_LAB_SAMPLER mode=%d rowwise=%u direct=%d k=%d\n", mode, n_rows, int(direct),
++                    llama_t4_batch_k(samplers.begin()->second));
++        }
++    }
+ 
+     for (const auto & entry : samplers) {
+         if (entry.second->iface->backend_reset) {

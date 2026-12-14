@@ -1,0 +1,2 @@
+profile,requests,tokens,mean_tps,aggregate_tps,wall_tps,acceptance,avg_first_s,seeded_text_matches,greedy_text_matches,greedy_checks,paired_median_pct,clock_MHz,max_temp_C
+sampled-optimized-bs,8,3072,41.033,40.013,31.587,51.54,2.559,8,3,3,0.0,1187,81.0

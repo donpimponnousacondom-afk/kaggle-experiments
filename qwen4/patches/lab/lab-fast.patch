@@ -1,0 +1,66 @@
+--- a/common/sampling.cpp
++++ b/common/sampling.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ #include "sampling.h"
+ 
+ #include "common.h"
+@@ -1328,7 +1329,34 @@
+             }
+         }
+ 
+-        if (q_x > 0.0f && (p_x >= q_x || uni(gsmpl->rng) < p_x / q_x)) {
++        // A non-unit setting changes the sampling distribution. Default to stock.
++        static const float factor = []() {
++            const char * s = std::getenv("QWEN_LAB_EXCESS");
++            char * end = nullptr;
++            const float v = s ? std::strtof(s, &end) : 1.0f;
++            const float k = s && end != s && *end == 0 && v >= 0.02f && v <= 1.0f ? v : 1.0f;
++            LOG_INF("qwen_lab: acceptance excess=%.4f (%s)\n", k, k < 1.f ? "lossy" : "standard");
++            return k;
++        }();
++        static const int guard = []() {
++            const char * s = std::getenv("QWEN_LAB_GUARD");
++            return s ? std::atoi(s) : 0;
++        }();
++        float denom = q_x;
++        if (factor < 1.f && p_x > 0.0f && p_x < q_x && !masked && !gsmpl->grmr &&
++            !llama_vocab_is_control(llama_model_get_vocab(llama_get_model(ctx)), draft[i])) {
++            // Optional guard. Only boost tokens already high in the target ranking.
++            int rank = 1;
++            if (guard > 0) {
++                for (size_t j = 0; j < cur_p->size; ++j) {
++                    rank += p_of(j) > p_x;
++                }
++            }
++            if (guard == 0 || rank <= guard) {
++                denom = p_x + factor * (q_x - p_x);
++            }
++        }
++        if (q_x > 0.0f && (p_x >= q_x || uni(gsmpl->rng) < p_x / denom)) {
+             common_sampler_accept(gsmpl, draft[i], true);
+             result.push_back(draft[i]);
+             continue;
+--- a/common/speculative.cpp
++++ b/common/speculative.cpp
+@@ -1,3 +1,4 @@
++#include <cstdlib>
+ #include "speculative.h"
+ 
+ #include "common.h"
+@@ -1774,7 +1775,14 @@
+             const bool sample = params.probabilistic && dp.result_q;
+ 
+             // greedy keeps temperature 1, sampling uses the target's
+-            const float temp = sample ? dp.temp : 1.0f;
++            static const float prop_scale = []() {
++                const char * s = std::getenv("QWEN_LAB_DRAFT");
++                const float v = s ? std::strtof(s, nullptr) : 1.f;
++                const float k = v >= 0.1f && v <= 2.f ? v : 1.f;
++                LOG_INF("qwen_lab: proposal temperature multiplier=%.4f\n", k);
++                return k;
++            }();
++            const float temp = sample ? dp.temp * prop_scale : 1.0f;
+ 
+             if (sample && dflash2_seed[seq_id] != dp.seed) {
+                 dflash2_seed[seq_id] = dp.seed;

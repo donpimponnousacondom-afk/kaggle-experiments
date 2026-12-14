@@ -1,0 +1,85 @@
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -1,5 +1,7 @@
+ #include "server-context.h"
+ #include <atomic>
++#include <cstdlib>
++#include <cstdio>
+ #include <thread>
+ #include "base64.hpp"
+ #include "server-chat.h"
+@@ -267,6 +269,13 @@
+         }
+     }
+ };
++
++// Single serving loop, single slot. The timestamps are taken outside yield
++// callbacks, which may execute on another thread. Never record token values.
++static struct {
++    bool enabled = std::getenv("QWEN_LAB_TIMING") != nullptr;
++    int64_t d0 = 0, d1 = 0, t0 = 0, t1 = 0;
++} q4_trace;
+ 
+ struct server_slot {
+     int id;
+@@ -3918,9 +3927,16 @@
+ 
+         // generate the actual drafts (if any)
+         if (!drafting.empty()) {
++            if (q4_trace.enabled) {
++                q4_trace.d0 = ggml_time_us();
++                q4_trace.t0 = q4_trace.t1 = 0;
++            }
+             queue_tasks.yield_to_queue([&]() {
+                 common_speculative_draft(spec.get());
+             });
++            if (q4_trace.enabled) {
++                q4_trace.d1 = ggml_time_us();
++            }
+         }
+ 
+         // make checkpoints if needed
+@@ -4676,12 +4692,18 @@
+         // yield to the queue, so we can still handle metrics tasks while decoding
+         // note: the sync is done here too, so that the wait is also covered by the yield
+         int ret = 0;
++        if (q4_trace.d0) {
++            q4_trace.t0 = ggml_time_us();
++        }
+         queue_tasks.yield_to_queue([&]() {
+             ret = llama_process(ctx_tgt, LLAMA_PROCESS_TYPE_DECODE, batch.view.get());
+             if (ret == 0 && has_output) {
+                 llama_synchronize(ctx_tgt);
+             }
+         });
++        if (q4_trace.d0 && ret == 0 && has_output) {
++            q4_trace.t1 = ggml_time_us();
++        }
+ 
+         if (ret != 0) {
+             {
+@@ -4927,6 +4949,7 @@
+                 // drafters that fill no distribution fall back here
+                 const bool use_rejection = slot.use_spec_rejection() && !slot.spec_draft_q.empty();
+ 
++                const int64_t q4_s0 = q4_trace.d0 ? ggml_time_us() : 0;
+                 std::vector<llama_token> accepted;
+                 if (!synth_probs.empty()) {
+                     // synthetic acceptance replaces verification entirely, so it comes first
+@@ -4942,6 +4965,16 @@
+                 }
+ 
+                 GGML_ASSERT(accepted.size() >= 1);
++                if (q4_trace.d0) {
++                    const int64_t q4_s1 = ggml_time_us();
++                    if (q4_trace.t1 && use_rejection && synth_probs.empty() && !slot.spec_is_replay) {
++                        std::fprintf(stderr, "Q4_CYCLE %lld %lld %lld %lld %lld %lld %zu %zu\n",
++                                (long long) q4_trace.d0, (long long) q4_trace.d1,
++                                (long long) q4_trace.t0, (long long) q4_trace.t1,
++                                (long long) q4_s0, (long long) q4_s1, slot.spec_draft.size(), accepted.size());
++                    }
++                    q4_trace.d0 = 0;
++                }
+ 
+                 const uint32_t n_rollback = slot.spec_draft.size() + 1 - accepted.size();
+ 

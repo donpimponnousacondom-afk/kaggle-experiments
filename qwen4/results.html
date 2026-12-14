@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Qwen4 on dual T4 · Experiment results</title>
+<style>
+:root{color-scheme:light dark;--ink:var(--foreground,CanvasText);--line:var(--border,color-mix(in srgb,CanvasText 16%,transparent));--soft:color-mix(in srgb,var(--ink) 72%,transparent);--current:var(--chart-2,#1da889);--old:var(--chart-1,#a883df);--neutral:color-mix(in srgb,var(--ink) 41%,transparent)}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);font:14px/1.45 var(--font-sans,system-ui,sans-serif);font-variant-numeric:tabular-nums}
+main{max-width:854px;margin:auto}
+nav{display:flex;flex-wrap:wrap;gap:6px;border-bottom:1px solid var(--line);padding-bottom:10px}
+button,select{cursor:pointer;border:1px solid var(--line);border-radius:var(--radius,8px);color:var(--ink);background:transparent;font:inherit;font-weight:550;font-size:13px;padding:6px 10px}
+button[aria-pressed=true]{background:var(--foreground,CanvasText);color:var(--background,Canvas);border-color:transparent}
+select option{background:var(--background,Canvas);color:var(--ink)}
+button:focus-visible,select:focus-visible{outline:2px solid var(--ring,var(--current));outline-offset:2px}
+h2{font-size:17px;font-weight:650;letter-spacing:-.25px;margin:0}
+p{margin:0}
+.top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:14px 0 7px}
+.legend,footer,.sub{color:var(--soft);font-size:12px}
+.sub{display:block;font-weight:400}
+footer{padding-top:10px;border-top:1px solid var(--line);margin-top:9px}
+.grid{display:grid;grid-template-columns: minmax(114px,1.3fr) minmax(90px,2fr) minmax(49px,auto) 67px 57px;align-items:center;column-gap:9px}
+.grid>span:nth-child(n+3){text-align:right}
+.row{min-height:44px}
+.head{font-weight:550;color:var(--soft);font-size:12px;margin:12px 0 2px}
+.label{font-weight:550}
+.track{display:block;height:11px;border-radius:4px;overflow:hidden;background:color-mix(in srgb,var(--ink) 8%,transparent)}
+.fill{display:block;height:11px;border-radius:4px;background:var(--bar)}
+.n{font-weight:650}
+.pairs{display:grid;grid-template-columns: minmax(124px,1fr) 2fr 68px;gap:10px;align-items:center;padding:11px 0}
+.pairs+.pairs{border-top:1px solid var(--line)}
+.barline{display:grid;grid-template-columns:1fr 47px;gap:8px;align-items:center;text-align:right;font-size:13px}
+.barline+.barline{margin-top:4px}
+.delta{text-align:right;font-weight:650}
+.key{display:inline-block;width:10px;height:10px;border-radius:3px;background:var(--bar);margin:0 6px 0 1px}
+.pkey{display:inline-block;margin-right:14px}
+.recap{display:grid;grid-template-columns:1fr 1fr;gap:12px;border-top:1px solid var(--line);margin-top:7px;padding-top:12px}
+.mini{display:grid;grid-template-columns:66px 1fr 70px;gap:8px;align-items:center;font-size:13px;margin:6px 0}
+.mini b{text-align:right}
+.mini .fill,.mini .track{height:9px}
+.mini .fill{min-width:1px}
+.window{display:grid;grid-template-columns:75px 1fr 85px;gap:12px;align-items:center;margin:10px 0;font-size:13px;font-variant-numeric:tabular-nums}
+.window>:last-child{text-align:right}
+.capacity{height:13px;display:flex;overflow:hidden;border-radius:4px}
+.capacity>i:first-child{background:var(--old)}
+.capacity>i:last-child{background:var(--current)}
+.recap .sub{font-size:12px;line-height:1.55}
+.recap>div+div{padding-left:12px;border-left:1px solid var(--line)}
+.match{display:grid;grid-template-columns:minmax(74px,1fr) 1.65fr 52px minmax(72px,.8fr);align-items:center;gap:6px;padding:4px 0}
+.match>:nth-child(n+3){text-align:right}
+.match+.match{margin-bottom:6px}
+.scope{display:flex;justify-content:space-between;font-size:13px;font-weight:600;gap:6px;border-top:1px solid var(--line);padding:10px 0 3px;margin-top:8px}
+table{width:100%;border-spacing:0;border-collapse:collapse;font-size:13px;text-align:right;margin-top:8px}
+th{font-size:12px;font-weight:600;color:var(--soft)}
+td,th{padding:9px 3px;border-bottom:1px solid var(--line)}
+td:first-child,th:first-child{text-align:left;padding-left:0}
+td:last-child,th:last-child{padding-right:0}
+tr:last-child td{border-bottom:none}
+@media(max-width:500px){
+.recap{grid-template-columns:1fr;padding-top:8px;gap:9px}
+.recap>div+div{padding:9px 0 0;border:0;border-top:1px solid var(--line)}
+.match{font-size:12.5px;grid-template-columns:60px 1.4fr 41px 71px}
+nav{gap:4px}button{padding:6px 7px;font-size:12px}
+.grid{grid-template-columns: minmax(80px,1.23fr) minmax(37px,1fr) 40px 48px 37px;gap:5px}
+.label{font-size:12.5px}.head,.sub{font-size:11px}.row{font-size:13px;min-height:47px}
+.pairs{grid-template-columns: minmax(80px,1.05fr) 1.65fr 52px;gap:6px}
+.barline{grid-template-columns:1fr 40px;gap:4px}
+.delta{font-size:13px}
+th,td{font-size:11.5px;padding:9px 2px}
+}
+</style>
+</head>
+<body>
+<main>
+<nav id="tabs" aria-label="Results"></nav>
+<section id="view" aria-live="polite"></section>
+</main>
+<script>
+const data={"coding": [{"label": "Q6 plain", "attempts": 20, "passed": 15, "hit_output_cap": 2, "generated_tokens": 292961, "mean_decode_tps": 44.221, "aggregate_decode_tps": 43.391, "wall_tps": 43.266, "wall_minutes": 112.852, "budget_49152": 5}, {"label": "IQ3 plain", "attempts": 20, "passed": 14, "hit_output_cap": 3, "generated_tokens": 343740, "mean_decode_tps": 46.258, "aggregate_decode_tps": 44.725, "wall_tps": 44.601, "wall_minutes": 128.449, "budget_49152": 7}, {"label": "IQ3 + MTP 1", "attempts": 20, "passed": 12, "hit_output_cap": 3, "generated_tokens": 381536, "mean_decode_tps": 55.603, "aggregate_decode_tps": 52.234, "wall_tps": 52.073, "wall_minutes": 122.115, "budget_49152": 20}, {"label": "IQ3 + MTP 2", "attempts": 20, "passed": 10, "hit_output_cap": 4, "generated_tokens": 327355, "mean_decode_tps": 58.464, "aggregate_decode_tps": 51.938, "wall_tps": 51.73, "wall_minutes": 105.47, "budget_49152": 8}, {"label": "DFlash2 original", "attempts": 20, "passed": 14, "hit_output_cap": 3, "generated_tokens": 357545, "mean_decode_tps": 63.986, "aggregate_decode_tps": 55.998, "wall_tps": 55.802, "wall_minutes": 106.79, "budget_49152": 20}, {"label": "DFlash2 tuned", "attempts": 20, "passed": 12, "hit_output_cap": 5, "generated_tokens": 373686, "mean_decode_tps": 62.695, "aggregate_decode_tps": 55.378, "wall_tps": 55.129, "wall_minutes": 112.974, "budget_49152": 20}], "quick": [], "q6": [{"source": "earlier", "profile": "q6-65536-layer-f16-mtp0-ub256", "setup": "Plain", "context": "65536", "cache": "f16", "ubatch": "256", "checkpoints": "0", "passed_checks": "17", "total_checks": "18", "expanded": "0", "expanded_passed": "0", "input_tokens": "60059", "first_s": "59.399", "decode_tps": "39.966", "follow_s": "0.145", "warm_tps": "42.865", "passed": "True", "reason": ""}, {"source": "earlier", "profile": "q6-114688-layer-q8_0-mtp0-ub128", "setup": "Plain", "context": "114688", "cache": "q8_0", "ubatch": "128", "checkpoints": "0", "passed_checks": "17", "total_checks": "18", "expanded": "0", "expanded_passed": "0", "input_tokens": "100045", "first_s": "123.672", "decode_tps": "38.012", "follow_s": "0.192", "warm_tps": "40.575", "passed": "True", "reason": ""}, {"source": "earlier", "profile": "q6-114688-layer-q8_0-mtp0-ub128", "setup": "Plain", "context": "114688", "cache": "q8_0", "ubatch": "128", "checkpoints": "0", "passed_checks": "17", "total_checks": "18", "expanded": "0", "expanded_passed": "0", "input_tokens": "99995", "first_s": "121.8", "decode_tps": "39.5", "follow_s": "0.182", "warm_tps": "40.542", "passed": "True", "reason": ""}, {"source": "draft", "profile": "q6-65536-layer-f16-L0-q4base-ub256", "setup": "DFlash2", "context": "65536", "cache": "f16", "ubatch": "256", "checkpoints": "4", "passed_checks": "0", "total_checks": "0", "expanded": "0", "expanded_passed": "0", "input_tokens": "", "first_s": "", "decode_tps": "", "follow_s": "", "warm_tps": "", "passed": "False", "reason": "out of VRAM"}, {"source": "draft", "profile": "q6-57344-layer-f16-F0-q4base-ub128", "setup": "DFlash2", "context": "57344", "cache": "f16", "ubatch": "128", "checkpoints": "4", "passed_checks": "18", "total_checks": "18", "expanded": "0", "expanded_passed": "0", "input_tokens": "51053", "first_s": "94.451", "decode_tps": "52.448", "follow_s": "0.484", "warm_tps": "73.389", "passed": "True", "reason": ""}, {"source": "draft", "profile": "q6-114688-layer-q8_0-L1-q4base-ub128", "setup": "DFlash2", "context": "114688", "cache": "q8_0", "ubatch": "128", "checkpoints": "4", "passed_checks": "18", "total_checks": "18", "expanded": "0", "expanded_passed": "0", "input_tokens": "100045", "first_s": "168.209", "decode_tps": "42.417", "follow_s": "0.564", "warm_tps": "53.314", "passed": "True", "reason": ""}], "q6Pairs": [], "longCode": [], "longCases": [], "draft": [{"control_ms": 6.52949, "patched_ms": 5.96814, "time_change_pct": -8.597}], "pairs": [{"label": "Entire change", "both": {"before": 52.3878, "after": 63.6995, "pct": 21.592, "wins": 12, "n": 12, "mhz": [1374.06, 1466.56]}, "reverse": {"before": 64.552, "after": 72.8859, "pct": 12.91, "wins": 11, "n": 12, "mhz": [1520.62, 1501.25]}, "forward": {"before": 44.0811, "after": 56.5696, "pct": 28.331, "wins": 12, "n": 12, "mhz": [1227.5, 1431.88]}, "matched": {"before": 47.2747, "after": 58.198, "pct": 23.106, "wins": 6, "n": 6, "mhz": [1310.62, 1446.88]}}, {"label": "Smaller draft vocabulary", "both": {"before": 72.6174, "after": 72.7911, "pct": 0.239, "wins": 7, "n": 12, "mhz": [1536.25, 1500.0]}, "reverse": {"before": 72.6058, "after": 72.8085, "pct": 0.279, "wins": 7, "n": 12, "mhz": [1532.5, 1493.12]}, "forward": {"before": 72.6289, "after": 72.7737, "pct": 0.199, "wins": 7, "n": 12, "mhz": [1540.0, 1506.88]}, "matched": {"before": 67.1774, "after": 67.97, "pct": 1.18, "wins": 4, "n": 6, "mhz": [1550.0, 1516.25]}}, {"label": "Probabilistic proposals", "both": {"before": 69.7018, "after": 72.8177, "pct": 4.47, "wins": 8, "n": 12, "mhz": [1504.38, 1491.56]}, "reverse": {"before": 69.9294, "after": 73.0852, "pct": 4.513, "wins": 8, "n": 12, "mhz": [1493.12, 1484.38]}, "forward": {"before": 69.4755, "after": 72.5523, "pct": 4.429, "wins": 8, "n": 12, "mhz": [1515.62, 1498.75]}, "matched": {"before": 63.2653, "after": 68.0477, "pct": 7.559, "wins": 4, "n": 6, "mhz": [1495.0, 1495.62]}}, {"label": "Skip unused projection", "both": {"before": 64.662, "after": 72.1987, "pct": 11.656, "wins": 12, "n": 12, "mhz": [1411.56, 1461.88]}, "reverse": {"before": 71.3977, "after": 72.1912, "pct": 1.111, "wins": 11, "n": 12, "mhz": [1454.38, 1456.25]}, "forward": {"before": 59.0876, "after": 72.2061, "pct": 22.202, "wins": 12, "n": 12, "mhz": [1368.75, 1467.5]}, "matched": {"before": 60.8394, "after": 68.9001, "pct": 13.249, "wins": 7, "n": 7, "mhz": [1384.82, 1452.86]}}, {"label": "Cache common n-grams", "both": {"before": 73.1525, "after": 72.8324, "pct": -0.438, "wins": 4, "n": 12, "mhz": [1514.69, 1502.81]}, "reverse": {"before": 73.2128, "after": 72.8752, "pct": -0.461, "wins": 5, "n": 12, "mhz": [1512.5, 1501.25]}, "forward": {"before": 73.0924, "after": 72.7898, "pct": -0.414, "wins": 4, "n": 12, "mhz": [1516.88, 1504.38]}, "matched": {"before": 68.4008, "after": 68.1278, "pct": -0.399, "wins": 1, "n": 6, "mhz": [1531.25, 1515.62]}}], "context": [{"ctx": 32768, "cp": 0, "ub": 256, "req": 28672, "n": 1, "input": 28691, "tps": 57.49, "first": 64.267, "follow": 0.211, "cached": [28882], "edited": 35.817, "copyback": [0], "times": [0.211]}, {"ctx": 114688, "cp": 0, "ub": 256, "req": 100000, "n": 1, "input": 100045, "tps": 73.691, "first": 149.227, "follow": 133.926, "cached": [0], "edited": 133.704, "copyback": [0], "times": [133.926]}, {"ctx": 114688, "cp": 4, "ub": 256, "req": 100000, "n": 1, "input": 100045, "tps": 74.762, "first": 134.193, "follow": 0.831, "cached": [100041], "edited": 0.483, "copyback": [100041], "times": [0.831]}, {"ctx": 114688, "cp": 4, "ub": 512, "req": 100000, "n": 2, "input": 100020, "tps": 59.52, "first": 112.666, "follow": 0.424, "cached": [100236, 100186], "edited": 0.472, "copyback": [100041, 99991], "times": [0.43, 0.419]}, {"ctx": 114688, "cp": 4, "ub": 1024, "req": 100000, "n": 1, "input": 100045, "tps": 49.444, "first": 107.147, "follow": 0.466, "cached": [100236], "edited": 0.494, "copyback": [100041], "times": [0.466]}, {"ctx": 114688, "cp": 4, "ub": 2048, "req": 100000, "n": 1, "input": 100045, "tps": 63.553, "first": 115.419, "follow": 0.427, "cached": [100236], "edited": 0.481, "copyback": [100041], "times": [0.427]}, {"ctx": 262144, "cp": 4, "ub": 512, "req": 28672, "n": 1, "input": 28691, "tps": 67.687, "first": 29.897, "follow": 0.362, "cached": [28882], "edited": 0.413, "copyback": [28687], "times": [0.362]}, {"ctx": 262144, "cp": 4, "ub": 512, "req": 100000, "n": 1, "input": 100045, "tps": 75.176, "first": 112.276, "follow": 0.417, "cached": [100236], "edited": 0.48, "copyback": [100041], "times": [0.417]}, {"ctx": 262144, "cp": 4, "ub": 512, "req": 254000, "n": 1, "input": 254026, "tps": 54.027, "first": 319.77, "follow": 0.575, "cached": [254217], "edited": 0.646, "copyback": [254022], "times": [0.575]}, {"ctx": 524288, "cp": 4, "ub": 512, "req": 500000, "n": 1, "input": 500016, "tps": 25.783, "first": 734.801, "follow": 0.869, "cached": [500207], "edited": 0.866, "copyback": [500012], "times": [0.869]}], "quality": [{"model": "IQ3", "kind": "code", "total": 59558, "top1": 96.04083, "kld": 0.0383115, "ppl": 1.0321089}, {"model": "IQ3", "kind": "chat", "total": 92124, "top1": 86.61587, "kld": 0.215946, "ppl": 1.2127435}, {"model": "IQ3", "kind": "multilingual", "total": 33823, "top1": 86.45892, "kld": 0.2808482, "ppl": 1.2763223}, {"model": "IQ3", "kind": "reason", "total": 10732, "top1": 96.26351, "kld": 0.0439155, "ppl": 1.0363881}, {"model": "IQ3", "kind": "tools", "total": 5211, "top1": 93.51372, "kld": 0.1033571, "ppl": 1.0927976}, {"model": "IQ3", "kind": "long", "total": 4011, "top1": 92.02194, "kld": 0.1065114, "ppl": 1.1016179}, {"model": "IQ3", "kind": "all", "total": 205459, "top1": 90.10654, "kld": 0.1611602, "ppl": 1.1523679}, {"model": "Q6", "kind": "code", "total": 59558, "top1": 98.31089, "kld": 0.0076861, "ppl": 1.0021423}, {"model": "Q6", "kind": "chat", "total": 92124, "top1": 93.81703, "kld": 0.0526846, "ppl": 1.0171442}, {"model": "Q6", "kind": "multilingual", "total": 33823, "top1": 93.66999, "kld": 0.0672612, "ppl": 1.0151696}, {"model": "Q6", "kind": "reason", "total": 10732, "top1": 98.20164, "kld": 0.0102816, "ppl": 1.0033022}, {"model": "Q6", "kind": "tools", "total": 5211, "top1": 97.10228, "kld": 0.0307744, "ppl": 1.0032778}, {"model": "Q6", "kind": "long", "total": 4011, "top1": 95.31289, "kld": 0.0322829, "ppl": 1.0124158}, {"model": "Q6", "kind": "all", "total": 205459, "top1": 95.43705, "kld": 0.0388713, "ppl": 1.0112801}, {"model": "IQ3 fork", "kind": "code", "total": 59558, "top1": 96.02572, "kld": 0.0383027, "ppl": 1.0322099}, {"model": "IQ3 fork", "kind": "chat", "total": 92124, "top1": 86.63215, "kld": 0.2164385, "ppl": 1.2125931}, {"model": "IQ3 fork", "kind": "multilingual", "total": 33823, "top1": 86.65701, "kld": 0.2792087, "ppl": 1.2751902}, {"model": "IQ3 fork", "kind": "reason", "total": 10732, "top1": 96.26351, "kld": 0.0438568, "ppl": 1.0373557}, {"model": "IQ3 fork", "kind": "tools", "total": 5211, "top1": 93.89752, "kld": 0.1077977, "ppl": 1.0955768}, {"model": "IQ3 fork", "kind": "long", "total": 4011, "top1": 91.92221, "kld": 0.1067077, "ppl": 1.1048375}, {"model": "IQ3 fork", "kind": "all", "total": 205459, "top1": 90.14986, "kld": 0.1612219, "ppl": 1.1523642}], "retry": [], "retry_items": []};
+const tabs=document.querySelector('#tabs'), view=document.querySelector('#view')
+const num=(n,d=1)=>n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d})
+const rate=n=>num(n,1), unit=n=>num(n,0), secs=n=>num(n,n<1?2:1)+'s'
+const bar=(n,max,color='neutral')=>'<span class="track" aria-hidden="true"><span class="fill" style="--bar:var(--'+color+');width:'+100*n/max+'%"></span></span>'
+const head=(title,opts=[],choice='')=>'<div class="top"><h2>'+title+'</h2>'+(opts.length?'<select aria-label="Measure">'+opts.map(([k,v])=>'<option value="'+k+'" '+(choice===k?'selected':'')+'>'+v+'</option>').join('')+'</select>':'')+'</div>'
+const note=s=>'<p class="legend">'+s+'</p>', foot=s=>'<footer>'+s+'</footer>'
+const key=(name,color)=>'<span class="pkey"><i class="key" style="--bar:var(--'+color+')"></i>'+name+'</span>'
+function overview(){
+  const [base,trial]=['original','tuned'].map(id=>data.coding.find(row=>row.label==='DFlash2 '+id))
+  const fast=data.pairs[0].reverse
+  const [off,on]=data.context.filter(x=>x.ctx===114688&&x.ub===256)
+  const [draft]=data.draft, anchor=data.pairs.find(item=>item.label==='Skip unused projection').reverse
+  const line=(name,value,last,c)=>'<div class="match"><span>'+name+'</span>'+bar(value,80,c)+'<b>'+num(value,1)+'</b><span>'+last+'</span></div>'
+  const pct=v=>(v>0?'+':'')+num(v,1)+'%'
+  const section=(title,change)=>'<div class="scope"><span>'+title+'</span><span>'+pct(change)+'</span></div>'
+  const mini=(label,value,max,u,c)=>'<div class="mini"><span>'+label+'</span>'+bar(value,max,c)+'<b>'+num(value,2)+' '+u+'</b></div>'
+  let s=head('DFlash2 on two Tesla T4s')+note('Decode speed in tokens per second. Longer bars mean faster answers. Both tests use the same scale.')
+  s+=section('12 short prompts · warm GPUs',fast.pct)
+  s+=line('Original',fast.before,'tok/s','old')+line('Tuned',fast.after,'tok/s','current')
+  s+=section('20 coding problems · first attempt',(trial.mean_decode_tps/base.mean_decode_tps-1)*100)
+  s+=line('Original',base.mean_decode_tps,base.passed+'/20 solved','old')+line('Tuned',trial.mean_decode_tps,trial.passed+'/20 solved','current')
+  s+=head('Time saved')+note('Shorter bars mean less time. These two changes were tested separately.')
+  s+='<div class="recap"><div><strong>Follow-up after 100K tokens</strong>'+mini('Before',off.follow,140,'s','old')+mini('After',on.follow,140,'s','current')+'<span class="sub">Four checkpoints cut the wait for the first token by '+num(off.follow-on.follow,1)+' seconds. After an edit, the wait fell from '+num(off.edited,2)+' s to '+num(on.edited,2)+' s.</span></div>'
+  s+='<div><strong>One DFlash2 draft step</strong>'+mini('Before',draft.control_ms,7,'ms','old')+mini('After',draft.patched_ms,7,'ms','current')+'<span class="sub">Skipping an unused projection saved '+num(-draft.time_change_pct,1)+'% of draft time. Warm server speed rose from '+num(anchor.before,2)+' to '+num(anchor.after,2)+' tokens/s ('+pct(anchor.pct)+').</span></div></div>'
+  s+=foot('Tuned uses a smaller draft vocabulary and probabilistic proposals. Short tests pool up to 384 tokens per prompt. Coding averages the speed of 20 requests with a 49,152-token output limit. GPU clocks varied across sessions.')
+  view.innerHTML=s
+}
+function coding(field='mean_decode_tps'){
+  const opts=[['mean_decode_tps','Mean tokens/s'],['aggregate_decode_tps','Pooled tokens/s'],['wall_tps','End-to-end tokens/s']]
+  const why={mean_decode_tps:'Each question gets equal weight.',aggregate_decode_tps:'Total tokens divided by total decode time. Longer answers carry more weight.',wall_tps:'Total generated tokens divided by elapsed time, including prompt processing.'}
+  let s=head('20 coding problems',opts,field)+note('LiveCodeBench v6 pilot on two T4s. '+why[field])
+  s+='<div class="grid head"><span>Setup</span><span></span><span>Tok/s</span><span>Solved</span><span>Capped</span></div>'
+  const max=Math.ceil(Math.max(...data.coding.map(x=>x[field]))/10)*10
+  for(const x of data.coding) {
+    const color=x.label.endsWith('tuned')?'current':x.label.endsWith('original')?'old':'neutral'
+    s+='<div class="grid row"><span class="label">'+x.label+'</span>'+bar(x[field],max,color)+'<span class="n">'+rate(x[field])+'</span><span class="n">'+x.passed+'/20</span><span>'+x.hit_output_cap+'</span></div>'
+  }
+  s+=foot('Each bar starts at zero. Solved means all hidden tests passed. Capped counts answers that reached the output limit. The plain runs and MTP 2 reused shorter completed answers and retried capped ones. MTP 1 and DFlash2 had 49,152 tokens each. The runs used different sessions. This small pilot cannot establish parity with full-suite results.')
+  view.innerHTML=s
+  view.querySelector('select').onchange=e=>coding(e.target.value)
+}
+function pairs(mode='reverse') {
+  const views=[['both','Both passes'],['forward','First pass'],['reverse','Second pass'],['matched','384 tokens only']]
+  const info={
+    both:'We ran 12 held-out prompts twice per setup, up to 384 tokens each. Short answers count at their actual length.',
+    forward:'The baseline ran first and the candidate second. The first baseline ran at lower GPU clocks.',
+    reverse:'The candidate ran first and the baseline second, in reverse question order. Both GPUs had warmed up.',
+    matched:'Includes only questions that produced exactly 384 tokens in all four runs for that comparison. The count varies by row.'}
+  let s=head('Short coding replies',views,mode)+note(info[mode])+'<p class="legend" style="margin-top:9px">'+key('Before · tokens/s','old')+key('After · tokens/s','current')+'</p>'
+  const rows=data.pairs.map(row=>({label:row.label,...row[mode]}))
+  const max=Math.ceil(Math.max(...rows.flatMap(x=>[x.before,x.after]))/10)*10
+  for(const item of rows){
+    const row=(n,c)=>'<div class="barline">'+bar(n,max,c)+'<b>'+rate(n)+'</b></div>'
+    s+='<div class="pairs"><span class="label">'+item.label+'<span class="sub">Faster on '+item.wins+'/'+item.n+'</span></span><div>'+row(item.before,'old')+row(item.after,'current')+'</div><span class="delta">'+(item.pct>0?'+':'')+rate(item.pct)+'%</span></div>'
+  }
+  s+=foot('The first row compares original and tuned DFlash2. Each other row isolates one change. Gains cannot be added. Rates use total tokens divided by decode time. GPU clocks varied during the session. Use the Coding tab for full answers.')
+  view.innerHTML=s
+  view.querySelector('select').onchange=e=>pairs(e.target.value)
+}
+function q6Pairs(mode='code'){
+  const views=[['code','Coding speed'],['request','Total coding time'],['lookup','Key lookup'],['prefill','Initial wait']]
+  const info={
+    code:['code_decode_tps','Coding after a long prompt','Tokens per second while writing code. Higher is faster.'],
+    request:['code_wall_tps','Coding with cached input','Tokens per second from request to finish, including the wait to reuse the archive. Higher is faster.'],
+    lookup:['retrieval_decode_tps','Three-key lookup','Tokens per second while answering the first request. The lookup is easier to speculate on than arbitrary code.'],
+    prefill:['first_s','Time to first token','Seconds to read the archive and start the first answer. Shorter is faster.']
+  }
+  const [field,title,caption]=info[mode]
+  const rows=data.q6Pairs
+  const max=Math.ceil(Math.max(...rows.map(x=>+x[field]))/10)*10||1
+  let s=head('Q6 · '+title,views,mode)+note(caption)
+  for(let i=0;i<rows.length;i+=2){
+    const [a,b]=rows.slice(i,i+2)
+    if(!a[field]||!b[field])continue
+    const delta=100*(+b[field]/+a[field]-1)
+    s+='<div class="scope"><span>'+unit(+a.input_tokens)+' tokens · '+(a.cache==='f16'?'FP16':'Q8')+' cache</span><span>'+(delta>0?'+':'')+num(delta,1)+'%</span></div>'
+    for(const x of [a,b]){
+      s+='<div class="match"><span>'+x.setup+'</span>'+bar(+x[field],max,x===a?'old':'current')+'<b>'+num(+x[field],2)+'</b><span>'+(mode==='prefill'?'seconds':'tokens/s')+'</span></div>'
+    }
+    if(mode==='code'||mode==='request'){
+      const minimum=Math.min(+a.min_cache_tokens,+b.min_cache_tokens)
+      s+=note(a.n_code+' matching prompts · '+unit(minimum)+' or more cached tokens · '+a.identical_replies+' identical replies. DFlash2 accepted '+num(+b.code_acceptance_pct,1)+'% of drafted tokens.')
+    }else s+=note('Both retrieved the keys and repeated them correctly. The first turn took '+num(+a.elapsed_s,1)+' s plain and '+num(+b.elapsed_s,1)+' s with DFlash2.')
+  }
+  s+=foot('Same Q6 model, two T4s, 128-token microbatch, four checkpoints. Plain ran first at 51K and second at 100K. DFlash2 adds the Q4 draft, 40,282 vocabulary rows and three proposals. Coding trials measure up to 384 generated tokens. These are timing samples, not unit-test scores.')
+  view.innerHTML=s
+  view.querySelector('select').onchange=e=>q6Pairs(e.target.value)
+}
+function q6View(views){
+  let s=head('Q6 context tests',views,'q6')+note('Each setup used the same Q6 weights. Plain runs use no draft. DFlash2 used a Q4 draft on the first T4. Times end when the first token appears.')
+  s+='<table><thead><tr><th>Setup</th><th>Window</th><th>Input</th><th>First<br>token</th><th>Decode<br>tok/s</th><th>Next<br>turn</th></tr></thead><tbody>'
+  for(const x of data.q6){
+    const tag=x.source==='earlier'?' · earlier':x.source==='paired'?' · paired':''
+    s+='<tr><td>'+x.setup+'<span class="sub">'+(x.cache==='f16'?'FP16':'Q8')+tag+'</span></td><td>'+unit(+x.context)+'</td>'
+    if(x.passed==='True')s+='<td>'+unit(+x.input_tokens)+'</td><td>'+secs(+x.first_s)+'</td><td><strong>'+rate(+x.decode_tps)+'</strong></td><td>'+secs(+x.follow_s)+'</td>'
+    else s+='<td colspan="4">'+x.reason+'</td>'
+    s+='</tr>'
+  }
+  view.innerHTML=s+'</tbody></table>'+foot('Every successful row passed a three-key lookup and follow-up. Earlier runs used zero checkpoints. Later runs used four. Clock speed, cache precision and microbatch size can all affect performance. These retrieval speeds are specific to this prompt.')
+  view.querySelector('select').onchange=e=>context(e.target.value)
+}
+function context(mode='input'){
+  const views=[['input','Prompt length'],['batch','Prompt batch size'],['cache','Reusing 100K tokens']]
+  if(data.q6.length)views.push(['q6','Q6 windows'])
+  if(mode==='q6')return q6View(views)
+  const info={
+    input:'The first three prompts ran in a 262,144-token window. The last ran in a 524,288-token window. The room left includes everything the model writes, including reasoning.',
+    batch:'The 114,688-token window had four checkpoints. Each row processes about 100K input tokens with a different microbatch size.',
+    cache:'The same 100,045-token prompt ran twice in a 114,688-token window with a 256-token microbatch. The second run enabled checkpointing.'}
+  const label={input:'Input tokens',batch:'Microbatch',cache:'Checkpoints'}[mode]
+  const duration=v=>v<60?secs(v):Math.floor(v/60)+'m '+Math.round(v%60)+'s'
+  const rows=data.context.filter(x=>mode==='input'?x.ctx>=262144:mode==='batch'?x.ctx===114688&&x.cp===4:x.ctx===114688&&x.ub===256)
+  let s=head('Long prompts',views,mode)+note(info[mode])
+  if(mode==='input'){
+    const scale=Math.max(...rows.map(x=>x.ctx))
+    s+='<p class="legend" style="margin-top:12px">'+key('Actual input','old')+key('Room left before reply','current')+'</p>'
+    for (const x of rows) {
+      s+='<div class="window"><strong>'+unit(x.input)+'</strong><div><div class="capacity" style="width:'+100*x.ctx/scale+'%"><i style="width:'+100*x.input/x.ctx+'%"></i><i style="flex:1"></i></div></div><b>'+unit(x.ctx-x.input)+'</b></div>'
+    }
+    s+='<div class="top"><strong>Time to answer</strong></div>'
+  }
+  s+='<table><thead><tr><th>'+label+'</th><th>First<br>token</th><th>Decode<br>tok/s</th><th>Follow-up<br>wait</th><th>After edit<br>wait</th></tr></thead><tbody>'
+  for(const x of rows){
+    const key=mode==='input'?unit(x.input):mode==='batch'?unit(x.ub):x.cp?'4 enabled':'Off'
+    s+='<tr><td><strong>'+key+'</strong>'+(x.n>1?'<span class="sub">Median of '+x.n+'</span>':'')+'</td><td>'+duration(x.first)+'</td><td><strong>'+rate(x.tps)+'</strong></td><td>'+duration(x.follow)+'</td><td>'+duration(x.edited)+'</td></tr>'
+  }
+  s+='</tbody></table>'
+  if(mode==='cache'&&rows.length===2){
+    s+='<div class="top"><strong>Tokens reused on follow-up</strong></div>'
+    for (const x of rows) s+='<div class="pairs"><span>'+ (x.cp?'With checkpoints':'Off') +'</span>'+bar(x.cached[0],x.input,x.cp?'current':'old')+'<span class="delta">'+unit(x.cached[0])+'</span></div>'
+  }
+  s+=foot('Each test retrieved three keys, repeated them, then reversed their order after an edit. Wait times end at the first token. Decode speed covers 192 generated tokens on the first reply. All tests used FP16 cache and one request at a time. These short retrieval tasks say little about reasoning over a long document.')
+  view.innerHTML=s
+  view.querySelector('select').onchange=e=>context(e.target.value)
+}
+function longCode(mode='cases'){
+  const views=[['cases','Checks passed'],['speed','Wait and decode speed']]
+  let s=head('Coding across files',views,mode)
+  s+=note('Three Python tasks and one follow-up edit per prompt size. Each function has 64 hidden checks. Every task combines rules from three separate source files.')
+  const speed=mode==='speed'
+  s+='<table><thead><tr><th>Input</th>'+(speed?'<th>First<br>token</th><th>Edit<br>wait</th><th>Decode<br>tok/s</th>':'<th>Task 1</th><th>Edit 1</th><th>Task 2</th><th>Task 3</th>')+'<th>Solved</th></tr></thead><tbody>'
+  for(const x of data.longCode) {
+    let columns=''
+    if(speed){
+      columns='<td>'+secs(+x.first_s)+'</td><td>'+secs(+x.edit_first_s)+'</td><td>'+rate(+x.aggregate_tps)+'</td>'
+    }else{
+      for (const id of ['orchid','orchid-edit','pebble','sequoia']){
+        const row=data.longCases.find(r=>r.task===id&&r.depth===x.target&&r.setup===x.setup)
+        const correct=+row.checks_passed
+        columns+='<td title="'+row.reason+'">'+correct+bar(correct,+row.tests,row.passed==='True'?'current':'old')+'</td>'
+      }
+    }
+    s+='<tr><td><strong>'+unit(+x.prompt_tokens)+'</strong><span class="sub">'+x.setup+' · '+unit(+x.modules)+' files</span></td>'+columns+'<td><b>'+x.total_passed+'/4</b></td></tr>'
+  }
+  s+='</tbody></table>'+foot('Synthetic Python modules, greedy generation and up to 1,536 output tokens per function. Input is the first request. The edit reuses that conversation. The other tasks replace the last question and keep the same files. A solution must pass all 64 checks. The four sizes repeat the same tasks, so this measures sensitivity to context length.')
+  view.innerHTML=s
+  view.querySelector('select').onchange=e=>longCode(e.target.value)
+}
+function quick(size='164'){
+  const views=[['164','All 164 functions'],['32','First 32 functions']]
+  let s=head('HumanEval+',views,size)+note('One Python function per prompt. Greedy generation, reasoning off and up to 512 output tokens. Each solution has to pass both test sets.')
+  const rows=data.quick.filter(x=>x.tasks===size)
+  const label=x=>x.setup==='q6'?'Q6 plain':'IQ3 DFlash2'
+  s+='<table><thead><tr><th>Setup</th><th>Base</th><th>Plus</th><th>Capped</th><th>Mean<br>tok/s</th><th>Time</th></tr></thead><tbody>'
+  for(const x of rows){
+    const time=+x.elapsed_s
+    s+='<tr><td>'+label(x)+'</td><td>'+x.passed_base+'/'+size+'</td><td><strong>'+x.passed_plus+'/'+size+'</strong></td><td>'+x.capped+'</td><td>'+rate(+x.mean_tps)+'</td><td>'+Math.floor(time/60)+'m '+String(Math.floor(time%60)).padStart(2,'0')+'s</td></tr>'
+  }
+  s+='</tbody></table><div class="top"><strong>Output tokens per run</strong></div>'
+  const items=rows.map(x=>[label(x),+x.total_tokens,'current'])
+  const original=data.coding.find(row=>row.label==='DFlash2 original')
+  items.push(['20 LiveCodeBench tasks',original.generated_tokens,'old'])
+  const max=Math.max(...items.map(x=>x[1]))
+  for(const [name,n,c] of items) s+='<div class="pairs"><span>'+name+'</span>'+bar(n,max,c)+'<b class="delta">'+unit(n)+'</b></div>'
+  s+=foot('Request time excludes model loading and grading. LiveCodeBench used xhigh reasoning and longer answers. The tasks differ, so only compare token cost across benchmarks. '+(size==='32'?'The same 32 task IDs start both runs. All 32 reference solutions passed.':'EvalPlus also failed its own reference solution for task 32 on seven additional inputs. This task remains in the total.'))
+  view.innerHTML=s
+  view.querySelector('select').onchange=e=>quick(e.target.value)
+}
+function quality(kind='code'){
+  const labels=[['code','Code'],['all','All categories'],['reason','Reasoning'],['tools','Tools'],['chat','Chat'],['multilingual','Multilingual'],['long','Long context']]
+  const rows=data.quality.filter(x=>x.kind===kind)
+  let s=head('Agreement with BF16',labels,kind)+note('The verifier predicted the next token at '+unit(rows[0].total)+' positions with the same prior text as the BF16 model.')
+  s+='<table><thead><tr><th>Verifier</th><th>Same top token</th><th>KL divergence</th><th>Perplexity ratio</th></tr></thead><tbody>'
+  for(const x of rows) s+='<tr><td>'+x.model+'</td><td><strong>'+num(x.top1,2)+'%</strong></td><td>'+num(x.kld,4)+'</td><td>'+num(x.ppl,4)+'</td></tr>'
+  s+='</tbody></table>'+foot('Higher token agreement and lower KL divergence indicate a closer match. A perplexity ratio of 1 means equal perplexity on these continuations. This test uses the Basalt reference and scores the verifier alone. The Coding tab shows how many solutions passed hidden tests.')
+  view.innerHTML=s
+  view.querySelector('select').onchange=e=>quality(e.target.value)
+}
+function retries(){
+  let s=head('More room to finish')+note('Only replies that reached 49,152 tokens got a second attempt. We kept the prompt and seed, restarted generation and doubled the limit to 98,304.')
+  s+='<table><thead><tr><th>DFlash2</th><th>Solved<br>first try</th><th>Retried</th><th>New<br>solves</th><th>Total<br>solved</th></tr></thead><tbody>'
+  for (const x of data.retry) {
+    s+='<tr><td>'+(x.setup==='original'?'Original':'Tuned')+'</td><td>'+x.initial_solved+'/20</td><td>'+x.retries+'</td><td>+'+x.rescued+'</td><td><strong>'+x.total_solved_after_retry+'/20</strong></td></tr>'
+  }
+  s+='</tbody></table><div class="top"><strong>Second attempts</strong></div>'
+  s+='<table><thead><tr><th>Problem</th><th>Original</th><th>Tuned</th></tr></thead><tbody>'
+  const cell=x=>!x?'Already solved':(x.second_passed==='True'?'<strong>Solved</strong>':x.second_finish==='length'?'Capped again':'Failed tests')+'<span class="sub">'+unit(+x.second_output_tokens)+' tokens</span>'
+  for(const id of new Set(data.retry_items.map(x=>x.problem))){
+    const outcome=mode=>data.retry_items.find(x=>x.problem===id&&x.setup===mode)
+    s+='<tr><td>'+id+'</td><td>'+cell(outcome('original'))+'</td><td>'+cell(outcome('tuned'))+'</td></tr>'
+  }
+  s+='</tbody></table>'+foot('These totals include a second chance on selected problems. Keep them separate from the single-attempt scores and the published full-suite benchmark.')
+  view.innerHTML=s
+}
+const pages=[['Before vs after',overview,data.draft.length&&data.context.length&&data.pairs.length&&data.coding.length===6],['Q6 pairs',q6Pairs,data.q6Pairs.length],['Coding',coding],['Fast test',quick,data.quick.length],['Speed',pairs,data.pairs.length],['Context',context,data.context.length],['Long code',longCode,data.longCode.length],['BF16',quality,data.quality.length],['Retries',retries,data.retry.length]]
+for(const [title,render,available=1] of pages){
+  if(!available)continue
+  const b=document.createElement('button')
+  b.type='button'
+  b.textContent=title
+  b.onclick=()=>{for(const t of tabs.children)t.setAttribute('aria-pressed',String(t===b));render()}
+  tabs.appendChild(b)
+}
+tabs.firstElementChild.click()
+</script>
+</body></html>

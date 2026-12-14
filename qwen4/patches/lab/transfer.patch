@@ -1,0 +1,86 @@
+--- a/ggml/src/ggml-cuda/ggml-cuda.cu
++++ b/ggml/src/ggml-cuda/ggml-cuda.cu
+@@ -1174,6 +1174,56 @@
+     CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
+ }
+ 
++#include <cstdlib>
++#include <cstdio>
++// Read an earlier transfer only after eight more calls on that device.
++// Keep start and stop on the exact stream of cudaMemcpyPeerAsync. Restrict
++// this private probe to one serving process, two devices, and layer splits.
++static cudaError_t qwen4_trace_peer(void * dst, int to, const void * src, int from,
++                                    size_t bytes, cudaStream_t stream) {
++    static const bool trace = std::getenv("QWEN_LAB_TIMING") != nullptr;
++    if (!trace || from == to) {
++        return cudaMemcpyPeerAsync(dst, to, src, from, bytes, stream);
++    }
++    struct measurement {
++        cudaEvent_t start, stop;
++        int64_t at;
++        size_t bytes;
++        int from, to;
++    };
++    static thread_local measurement ring[2][8] = {};
++    static thread_local unsigned cursor[2] = {};
++    int original = -1;
++    CUDA_CHECK(cudaGetDevice(&original));
++    const int device = stream == cudaStreamPerThread ? original : from;
++    GGML_ASSERT(device == 0 || device == 1);
++    if (device != original) {
++        CUDA_CHECK(cudaSetDevice(device));
++    }
++    measurement & p = ring[device][cursor[device]++ % 8];
++    if (p.start) {
++        CUDA_CHECK(cudaEventSynchronize(p.stop));
++        float ms = 0;
++        CUDA_CHECK(cudaEventElapsedTime(&ms, p.start, p.stop));
++        std::fprintf(stderr, "Q4_XFER %lld %d %d %zu %.4f\n",
++                     (long long) p.at, p.from, p.to, p.bytes, ms * 1000.f);
++    } else {
++        CUDA_CHECK(cudaEventCreate(&p.start));
++        CUDA_CHECK(cudaEventCreate(&p.stop));
++    }
++    p.at = ggml_time_us();
++    p.from = from;
++    p.to = to;
++    p.bytes = bytes;
++    CUDA_CHECK(cudaEventRecord(p.start, stream));
++    CUDA_CHECK(cudaMemcpyPeerAsync(dst, to, src, from, bytes, stream));
++    CUDA_CHECK(cudaEventRecord(p.stop, stream));
++    if (device != original) {
++        CUDA_CHECK(cudaSetDevice(original));
++    }
++    return cudaSuccess;
++}
++
+ static bool ggml_backend_cuda_buffer_cpy_tensor(ggml_backend_buffer_t buffer, const ggml_tensor * src, ggml_tensor * dst) {
+     if (ggml_backend_buffer_is_cuda(src->buffer)) {
+         ggml_backend_cuda_buffer_context * src_ctx = (ggml_backend_cuda_buffer_context *)src->buffer->context;
+@@ -1188,7 +1238,7 @@
+ #ifdef GGML_CUDA_NO_PEER_COPY
+             return false;
+ #else
+-            CUDA_CHECK(cudaMemcpyPeerAsync(dst->data, dst_physical, src->data, src_physical, ggml_nbytes(src), cudaStreamPerThread));
++            CUDA_CHECK(qwen4_trace_peer(dst->data, dst_physical, src->data, src_physical, ggml_nbytes(src), cudaStreamPerThread));
+ #endif
+         }
+         CUDA_CHECK(cudaStreamSynchronize(cudaStreamPerThread));
+@@ -1238,7 +1288,7 @@
+ #ifdef GGML_CUDA_NO_PEER_COPY
+             GGML_ABORT("peer copy not supported");
+ #else
+-            CUDA_CHECK(cudaMemcpyPeerAsync(dsts[i]->data, dst_physical, srcs[i]->data, src_physical, ggml_nbytes(srcs[i]), cudaStreamPerThread));
++            CUDA_CHECK(qwen4_trace_peer(dsts[i]->data, dst_physical, srcs[i]->data, src_physical, ggml_nbytes(srcs[i]), cudaStreamPerThread));
+ #endif
+         }
+     }
+@@ -3084,7 +3134,7 @@
+ #ifdef GGML_CUDA_NO_PEER_COPY
+             return false;
+ #else
+-            CUDA_CHECK(cudaMemcpyPeerAsync(dst->data, dst_physical, src->data, src_physical, ggml_nbytes(dst), cuda_ctx_src->stream()));
++            CUDA_CHECK(qwen4_trace_peer(dst->data, dst_physical, src->data, src_physical, ggml_nbytes(dst), cuda_ctx_src->stream()));
+ #endif // GGML_CUDA_NO_PEER_COPY
+         }
+ 
