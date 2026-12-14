@@ -1,6 +1,6 @@
 # Rerun the six timing prompts
 
-[Download replay.py](https://github.com/donpimponnousacondom-afk/kaggle-experiments/releases/download/qwen4-t4-v0.1.0/replay.py) · [Inspect the code](../replay.py) · [Original paired measurements](../data/speed-standard.csv)
+[Download replay.py](https://github.com/donpimponnousacondom-afk/kaggle-experiments/releases/download/qwen4-t4-v0.1.1/replay.py) · [Inspect the code](../replay.py) · [Original paired measurements](../data/speed-standard.csv)
 
 This optional script exercises the two notebook profiles on the same six prompts, with the original settings and caps. The regular notebook works without this file. A replay uses extra GPU time. Build and verify the notebook first.
 

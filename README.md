@@ -4,7 +4,7 @@ Qwen4-35B-A3B on **two Kaggle Tesla T4s**. TPS means output tokens per second du
 
 ## Kaggle experiments · 01 / Qwen4
 
-[**Download the notebook**](https://github.com/donpimponnousacondom-afk/kaggle-experiments/releases/download/qwen4-t4-v0.1.0/Qwen4-T4.ipynb) · [Setup and troubleshooting](qwen4/README.md) · [Quality checks](qwen4/docs/quality.md) · [All measurements](qwen4/data/README.md)
+[**Download the notebook**](https://github.com/donpimponnousacondom-afk/kaggle-experiments/releases/download/qwen4-t4-v0.1.1/Qwen4-T4.ipynb) · [Setup and troubleshooting](qwen4/README.md) · [Quality checks](qwen4/docs/quality.md) · [All measurements](qwen4/data/README.md)
 
 > [!WARNING]
 > **Experimental.** The weekly GPU allowance limited testing. Expect long startup, possible out-of-memory errors and incomplete answers. Sustained stability and coding-quality parity with the original model remain unverified.
@@ -15,7 +15,7 @@ Keeping Qwen4’s **21.76 GB n-gram table in host RAM** raised pooled decode spe
 
 ### Try it
 
-1. Download [Qwen4-T4.ipynb](https://github.com/donpimponnousacondom-afk/kaggle-experiments/releases/download/qwen4-t4-v0.1.0/Qwen4-T4.ipynb) and import it into a **private** Kaggle notebook.
+1. Download [Qwen4-T4.ipynb](https://github.com/donpimponnousacondom-afk/kaggle-experiments/releases/download/qwen4-t4-v0.1.1/Qwen4-T4.ipynb) and import it into a **private** Kaggle notebook.
 2. Select **GPU T4 ×2**, enable Internet and run all cells. The first run downloads **50.95 GB** of target weights to Kaggle. Allow about **25 GB of available host RAM** and **60 GB of scratch space**.
 3. Edit the question in **Try it**. Close the server and stop the Kaggle session when you are done.
 
@@ -31,8 +31,8 @@ The **117.30 tokens/s** Q6 result used four active experts instead of eight and 
 
 | Explore | What you’ll find |
 |---|---|
-| [Speed explorer](https://github.com/donpimponnousacondom-afk/kaggle-experiments/releases/download/qwen4-t4-v0.1.0/speed.html) | Download and open offline to filter the 27 studies by workload and timing method. |
-| [Results explorer](https://github.com/donpimponnousacondom-afk/kaggle-experiments/releases/download/qwen4-t4-v0.1.0/results.html) | Earlier coding, context, draft and fidelity tests. |
+| [Speed explorer](https://github.com/donpimponnousacondom-afk/kaggle-experiments/releases/download/qwen4-t4-v0.1.1/speed.html) | Download and open offline to filter the 27 studies by workload and timing method. |
+| [Results explorer](https://github.com/donpimponnousacondom-afk/kaggle-experiments/releases/download/qwen4-t4-v0.1.1/results.html) | Earlier coding, context, draft and fidelity tests. |
 | [Experiment log](qwen4/speed-notes.md) | Matched prompts, selection runs, rejected settings, GPU clocks and timing breakdowns. |
 | [Replay the six prompts](qwen4/docs/replay.md) | An optional timing script that checks each input against the original hash. |
 | [Release validation](qwen4/docs/validation.md) | What ran on Kaggle, where the runtime differs and which GPU checks are still missing. |

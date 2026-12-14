@@ -4,14 +4,14 @@
 
 TPS means generated tokens per second during decoding. These figures come from six paired short prompts with the same Q6 model and DFlash2 draft.
 
-[**Download Qwen4-T4.ipynb**](https://github.com/donpimponnousacondom-afk/kaggle-experiments/releases/download/qwen4-t4-v0.1.0/Qwen4-T4.ipynb) · [View the notebook](Qwen4-T4.ipynb) · [Performance](docs/results.md) · [Output quality](docs/quality.md) · [llama.cpp patches](patches/README.md)
+[**Download Qwen4-T4.ipynb**](https://github.com/donpimponnousacondom-afk/kaggle-experiments/releases/download/qwen4-t4-v0.1.1/Qwen4-T4.ipynb) · [View the notebook](Qwen4-T4.ipynb) · [Performance](docs/results.md) · [Output quality](docs/quality.md) · [llama.cpp patches](patches/README.md)
 
 > [!WARNING]
 > This is an experimental, single-user launcher. We ran short tests on two Tesla T4s. The weekly GPU allowance ran low before we could establish long-session stability or reliable coding accuracy. Memory pressure, timeouts, truncated answers and repetition are possible.
 
 ## Start here
 
-1. Import [the notebook](https://github.com/donpimponnousacondom-afk/kaggle-experiments/releases/download/qwen4-t4-v0.1.0/Qwen4-T4.ipynb) into a private Kaggle notebook. Enable Internet and select **GPU T4 ×2**. No other files are required.
+1. Import [the notebook](https://github.com/donpimponnousacondom-afk/kaggle-experiments/releases/download/qwen4-t4-v0.1.1/Qwen4-T4.ipynb) into a private Kaggle notebook. Enable Internet and select **GPU T4 ×2**. No other files are required.
 2. Leave `PROFILE = "q6-ram"` and run all cells. The worker builds llama.cpp, prepares a small draft, verifies both Q6 shards and starts a server on `127.0.0.1`. A cold start can take many minutes. Do not copy model weights to your laptop.
 3. Change the question in **Try it**. For a longer reasoning answer, run the following in a new cell.
 
@@ -80,6 +80,7 @@ Call `session.close()` when finished. Save any results you need and stop the Kag
 
 | Symptom | What to check |
 |---|---|
+| An older notebook says `require_t4s` is undefined | Import [v0.1.1](https://github.com/donpimponnousacondom-afk/kaggle-experiments/releases/download/qwen4-t4-v0.1.1/Qwen4-T4.ipynb) into a new private notebook. Copy over your settings, reattach any saved inputs and choose **Run All**. The launch cell now defines its own helpers. |
 | The RAM check fails | Close other memory-heavy activity on this worker or change `PROFILE` to `"q6"`. Rerun settings and launch. |
 | CUDA runs out of memory | Confirm two T4s are visible and one server is running. Keep the shipped window. All seven direct-RAM attempts at 114,688 slots failed. |
 | No reply or `finish_reason="length"` | Reasoning can consume the allowance before a visible answer. Try a short request with `effort="off"` or increase `max_tokens` within the window. |

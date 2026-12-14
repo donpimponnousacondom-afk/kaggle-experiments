@@ -1,6 +1,6 @@
 # What we verified for the public notebook
 
-The historical inference tests ran on Kaggle workers with two Tesla T4s and a private launcher. We rebuilt the notebook to fetch its dependencies from pinned public sources. The public package received CPU preparation, restore and compatibility tests on Kaggle. **We have not run the entire public notebook from cold start through a GPU-generated answer.**
+The historical inference tests ran on Kaggle workers with two Tesla T4s and a private launcher. We rebuilt the notebook to fetch its dependencies from pinned public sources. We tested the build, restore and command-line options for v0.1.0 on Kaggle CPU workers. **We have not run the entire public notebook from cold start through a GPU-generated answer.**
 
 | Check | Result |
 |---|---|
@@ -12,6 +12,12 @@ The historical inference tests ran on Kaggle workers with two Tesla T4s and a pr
 | Executable comparison | The machine-code sections matched for all eight checked files. The CUDA plugin matched byte for byte. Six read-only data sections differed. |
 | Benchmark input reconstruction | Four LiveCodeBench prompts, two synthetic Python prompts and one warm-up matched the recorded hashes. |
 | Optional skip patch | 216/216 randomized CPU selector comparisons passed with address and undefined-behavior checks. |
+
+## Notebook startup in v0.1.1
+
+We reproduced the reported `NameError` in v0.1.0 by skipping the server setup cell. In v0.1.1, **Prepare and launch** defines `require_t4s` and the other helpers before calling them. The server code, model settings and measurements are unchanged.
+
+The [local regression test](../tests/test_release.py) runs the settings and launch cells in a fresh Python namespace. With one simulated T4 it reaches the two-card check and stops before downloading weights. Running the launch cell without settings gives instructions for recovery. These checks use no Kaggle GPU time.
 
 ## Why the library path matters
 

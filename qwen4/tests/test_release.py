@@ -1,11 +1,13 @@
 """Check the downloadable artifact, source patches and local documentation links."""
 
 import hashlib
+import subprocess
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from urllib.parse import unquote, urlsplit
 
 import nbformat
+import pytest
 from markdown_it import MarkdownIt
 
 from qwen4.scripts import check_patches, make_notebook
@@ -34,8 +36,9 @@ def test_notebook_is_clean_and_fresh():
 def test_standalone_imports_and_cli():
     book = load_notebook()
     namespace = {}
-    for name in ["settings", "assets", "build", "server"]:
-        exec(book[name], namespace)
+    exec(book["settings"], namespace)
+    with pytest.raises(RuntimeError, match="Run this notebook on Kaggle"):
+        exec(book["launch"].replace("/kaggle/working", "/nonexistent/qwen4-test"), namespace)
     assert namespace["PROFILE"] == "q6-ram"
     assert not namespace["KIT_SHA256"] and not namespace["PREPARE_ONLY"]
     assert namespace["REQUEST"] == server.REQUEST
@@ -46,12 +49,12 @@ def test_standalone_imports_and_cli():
 
 def test_cell_flows_without_io(tmp_path):
     cells = load_notebook()
-    ns = {"Path": Path}
+    ns = {}
     exec(cells["settings"], ns)
-    launch = (
-        cells["launch"]
-        .replace("/kaggle/working", str(tmp_path))
-        .replace("/kaggle/input", str(tmp_path))
+    helpers, start = cells["launch"].split("# Start the configured session")
+    exec(helpers, ns)
+    launch = start.replace("/kaggle/working", str(tmp_path)).replace(
+        "/kaggle/input", str(tmp_path)
     )
     mocked = [
         "prepare_kit",
@@ -77,6 +80,22 @@ def test_cell_flows_without_io(tmp_path):
     session = ns["session"]
     exec(launch, ns)
     session.close.assert_called_once()
+
+
+def test_fresh_kernel_launch(tmp_path):
+    cells = load_notebook()
+    launch = cells["launch"].replace("/kaggle/working", str(tmp_path))
+    with pytest.raises(RuntimeError, match="Run the settings cell first"):
+        exec(launch, {})
+    with pytest.raises(RuntimeError, match="finish Prepare and launch"):
+        exec(cells["first-chat"], {})
+    ns = {}
+    exec(cells["settings"], ns)
+    with patch.object(subprocess, "check_output", return_value="Tesla T4\n") as probe:
+        with pytest.raises(RuntimeError, match="Choose the dual T4 accelerator"):
+            exec(launch, ns)
+        probe.assert_called_once()
+        assert probe.call_args.args[0][0] == "nvidia-smi"
 
 
 def test_patch_inventory():

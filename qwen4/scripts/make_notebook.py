@@ -21,11 +21,11 @@ def standalone(module):
     return "".join(lines).strip()
 
 
-def cell(name, text, *, code=False, hide=False):
+def cell(name, text, *, code=False):
     data = {
         "cell_type": "code" if code else "markdown",
         "id": name,
-        "metadata": {"jupyter": {"source_hidden": True}} if hide else {},
+        "metadata": {},
         "source": text.strip().splitlines(keepends=True),
     }
     if code:
@@ -82,25 +82,24 @@ PORT = 31084
 * **Build once on CPU.** Set `PREPARE_ONLY = True` with Internet enabled. Save a private version and wait for the output archive and its SHA-256. The archive contains executable code. Use only a build you trust.
 * **Reuse it.** Attach that notebook output as an input to a GPU notebook, paste the printed `KIT_SHA256` and set `PREPARE_ONLY = False`. Keep the archive private.
 * **Reuse weights.** If you have both [pinned Q6 shards](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q6_K) in a private Kaggle Model or Dataset, attach them under their original names. Each file is verified. Internet can be disabled when all three inputs are present.
-
-The next three cells contain the full implementation. They define functions without starting a download.
 """,
-            ),
-            *(
-                cell(name, standalone(name), code=True, hide=True)
-                for name in ("assets", "build", "server")
             ),
             cell(
                 "launch-info",
                 """
 ## Prepare and launch
 
-Rerun the settings cell and this cell to change profile. It closes the server opened by this notebook before starting another. Model files stay on the worker. They disappear when the session is discarded.
+Run the settings cell above and then this cell, including after a restart. This cell defines all the helpers it needs. It closes the server opened by this notebook before starting another. Model files stay on the worker. They disappear when the session is discarded.
 """,
             ),
             cell(
                 "launch",
-                """
+                "\n\n".join(standalone(name) for name in ("assets", "build", "server"))
+                + """
+
+# Start the configured session
+if not {"PROFILE", "PREPARE_ONLY", "KIT_SHA256", "PORT"}.issubset(globals()):
+    raise RuntimeError("Run the settings cell first, then rerun Prepare and launch.")
 if not Path("/kaggle/working").is_dir():
     raise RuntimeError("Run this notebook on Kaggle. No model was downloaded.")
 if PROFILE not in {"q6-ram", "q6"}:
@@ -136,6 +135,8 @@ This brief example turns reasoning off. The measured reasoning runs used `effort
                 "first-chat",
                 """
 question = "In one sentence, what is a hash table? Give one example."
+if "session" not in globals() or (session is None and not globals().get("PREPARE_ONLY")):
+    raise RuntimeError("Run the settings cell and finish Prepare and launch before chatting.")
 if session is not None:
     print(session.chat(question, effort="off", max_tokens=256))
 """,
